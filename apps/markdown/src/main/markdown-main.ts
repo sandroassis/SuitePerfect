@@ -756,11 +756,11 @@ async function resolveSaveTarget(
       // rewrite an opened .markdown (or .txt) file as a different format
       join(
         current ? dirname(current) : configuredDefaultSaveDir(app),
-        `${proposed}${current ? extname(current) : '.md'}`,
+        `${proposed}${current ? extname(current) : '.spmd'}`,
       )
     : current
       ? join(dirname(current), basename(current))
-      : join(configuredDefaultSaveDir(app), `${tm('untitledFile')}.md`)
+      : join(configuredDefaultSaveDir(app), `${tm('untitledFile')}.spmd`)
   const picked = await showSaveDialogWithMemory(dialog, win, {
     title: tm('dlgSaveTitle'),
     defaultPath,

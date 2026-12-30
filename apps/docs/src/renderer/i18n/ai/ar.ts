@@ -10,7 +10,7 @@ export const ar = {
   aiStarterFillTemplate: 'اعثر على العناصر النائبة في المستند واملأها',
   aiGskLoginBtn: 'تسجيل الدخول إلى Genspark',
   aiGskLoginOk: 'تم تسجيل الدخول إلى Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'فتح مساعد الذكاء الاصطناعي',
   aiSummarizeBtn: 'تلخيص AI',
   aiSummarizePrompt: 'لخّص المحتوى الرئيسي والنقاط الأساسية لهذا المستند',

@@ -260,6 +260,9 @@ const homeApi: HomeApi = {
   async newDoc(opts) {
     await ipcRenderer.invoke(HOME_CHANNELS.newDoc, opts)
   },
+  async newTemplate(id, opts) {
+    await ipcRenderer.invoke(HOME_CHANNELS.newTemplate, id, opts)
+  },
   async newSheet(opts) {
     await ipcRenderer.invoke(HOME_CHANNELS.newSheet, opts)
   },

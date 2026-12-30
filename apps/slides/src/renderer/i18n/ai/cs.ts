@@ -19,7 +19,7 @@ export const cs = {
   aiQcStopped: 'Kontrola rozložení zastavena',
   aiGskLoginBtn: 'Přihlásit se ke Genspark',
   aiGskLoginOk: 'Přihlášeno ke Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Otevřít asistenta AI',
   aiFactCheckBtn: 'Ověření faktů AI',
   aiFactCheckPrompt:

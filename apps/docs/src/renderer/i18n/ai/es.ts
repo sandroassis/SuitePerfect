@@ -10,7 +10,7 @@ export const es = {
   aiStarterFillTemplate: 'Completa los marcadores de posición',
   aiGskLoginBtn: 'Iniciar sesión en Genspark',
   aiGskLoginOk: 'Sesión iniciada en Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Abrir el asistente de IA',
   aiSummarizeBtn: 'Resumen IA',
   aiSummarizePrompt: 'Resume el contenido principal y los puntos clave de este documento',

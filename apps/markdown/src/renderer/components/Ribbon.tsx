@@ -523,12 +523,12 @@ function AiSplit({
         <span className="rb-big-icon">
           <GensparkMark size={26} />
         </span>
-        <span>Genspark</span>
+        <span>SuitePerfect IA</span>
       </button>
       <button
         type="button"
         className={`rb-big-split-caret${open ? ' active' : ''}`}
-        aria-label="Genspark"
+        aria-label="SuitePerfect IA"
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
@@ -538,7 +538,7 @@ function AiSplit({
         <IconCaret />
       </button>
       {open && (
-        <div className="rb-drop-menu md-ai-menu" role="menu" aria-label="Genspark">
+        <div className="rb-drop-menu md-ai-menu" role="menu" aria-label="SuitePerfect IA">
           {presets.map((p) => (
             <button
               key={p.kind}

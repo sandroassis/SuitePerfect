@@ -1069,7 +1069,16 @@ export function KbAskPanel({
         </p>
       )}
       {gskEmail === null && provider === 'genspark' && (
-        <p className="kb-ask-login">{t('askNeedsLogin')}</p>
+        <p className="kb-ask-login">
+          <span>{t('askNeedsLogin')}</span>{' '}
+          <button
+            type="button"
+            className="kb-ask-action"
+            onClick={() => void modelBridge.openModelSettings?.()}
+          >
+            {lang === 'pt' ? 'Configurar Modelo de IA' : 'Configure AI Model'}
+          </button>
+        </p>
       )}
       {attachNotice && (
         <p className="kb-ask-notice" role="status">

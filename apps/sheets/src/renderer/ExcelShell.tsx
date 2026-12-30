@@ -33,6 +33,11 @@ import type { SheetPasswordHash } from '@genoffice/xlsx-gateway/gateway/xlsx-pro
 
 import { AllowEditRangesDialog } from './AllowEditRangesDialog'
 import { ProtectSheetDialog } from './ProtectSheetDialog'
+import {
+  isPtBrFormulaMode,
+  onPtBrFormulaModeChange,
+  setPtBrFormulaMode,
+} from './ptbr-formulas'
 import type { SheetProtectionAllow } from '@genoffice/xlsx-gateway/gateway/xlsx-protection'
 import { GoToDialog } from './GoToDialog'
 import { QueriesDialog } from './QueriesDialog'
@@ -753,6 +758,7 @@ export function ExcelShell({
   onGetFillSeriesContext,
 }: ExcelShellProps): React.JSX.Element {
   const { t } = useI18n()
+  const ptBrFormulas = useSyncExternalStore(onPtBrFormulaModeChange, isPtBrFormulaMode)
   const [activeTab, setActiveTab] = useState<RibbonTab>('Home')
   const collapse = useRibbonCollapse('ai-sheets-ribbon-collapsed', {
     collapse: t('appRibbonCollapse'),
@@ -1348,6 +1354,19 @@ export function ExcelShell({
                   {t('appShowingFormulasActive')}
                 </span>
               )}
+              <button
+                type="button"
+                className="status-flag"
+                style={{ cursor: 'pointer', border: 'none' }}
+                title={
+                  ptBrFormulas
+                    ? 'Fórmulas em Português do Brasil (=SOMA, =SE, ;). Clique para alternar para Inglês.'
+                    : 'Formulas in English (=SUM, =IF, ,). Click to switch to PT-BR.'
+                }
+                onClick={() => setPtBrFormulaMode(!ptBrFormulas)}
+              >
+                {ptBrFormulas ? 'fx PT-BR' : 'fx EN'}
+              </button>
               <span className="status-msg" role="status" aria-live="polite">
                 {statusMessage}
               </span>

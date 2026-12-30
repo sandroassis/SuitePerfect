@@ -18,7 +18,7 @@ export const en = {
   aiQcStopped: 'Layout check stopped',
   aiGskLoginBtn: 'Sign in to Genspark',
   aiGskLoginOk: 'Signed in to Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Open AI assistant',
   aiFactCheckBtn: 'AI Fact Check',
   aiFactCheckPrompt:

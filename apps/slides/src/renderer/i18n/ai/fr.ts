@@ -18,7 +18,7 @@ export const fr = {
   aiQcStopped: 'Vérification de la mise en page arrêtée',
   aiGskLoginBtn: 'Se connecter à Genspark',
   aiGskLoginOk: 'Connecté à Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: "Ouvrir l'assistant IA",
   aiFactCheckBtn: 'Vérification IA',
   aiFactCheckPrompt:

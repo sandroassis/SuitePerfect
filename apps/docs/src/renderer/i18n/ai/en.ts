@@ -10,7 +10,7 @@ export const en = {
   aiStarterFillTemplate: 'Fill in the placeholders',
   aiGskLoginBtn: 'Sign in to Genspark',
   aiGskLoginOk: 'Signed in to Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Open AI assistant',
   aiSummarizeBtn: 'AI Summarize',
   aiSummarizePrompt: 'Summarize the main content and key points of this document',

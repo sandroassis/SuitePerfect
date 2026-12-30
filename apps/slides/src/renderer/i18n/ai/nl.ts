@@ -18,7 +18,7 @@ export const nl = {
   aiQcStopped: 'Lay-outcontrole gestopt',
   aiGskLoginBtn: 'Aanmelden bij Genspark',
   aiGskLoginOk: 'Aangemeld bij Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI-assistent openen',
   aiFactCheckBtn: 'AI-factcheck',
   aiFactCheckPrompt:

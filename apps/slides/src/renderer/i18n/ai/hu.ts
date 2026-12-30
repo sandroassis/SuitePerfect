@@ -18,7 +18,7 @@ export const hu = {
   aiQcStopped: 'Elrendezés-ellenőrzés leállítva',
   aiGskLoginBtn: 'Bejelentkezés a Gensparkba',
   aiGskLoginOk: 'Bejelentkezve a Gensparkba',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI-asszisztens megnyitása',
   aiFactCheckBtn: 'AI-tényellenőrzés',
   aiFactCheckPrompt:

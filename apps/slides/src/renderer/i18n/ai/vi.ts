@@ -18,7 +18,7 @@ export const vi = {
   aiQcStopped: 'Đã dừng kiểm tra bố cục',
   aiGskLoginBtn: 'Đăng nhập Genspark',
   aiGskLoginOk: 'Đã đăng nhập Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Mở trợ lý AI',
   aiFactCheckBtn: 'Kiểm chứng thông tin AI',
   aiFactCheckPrompt:

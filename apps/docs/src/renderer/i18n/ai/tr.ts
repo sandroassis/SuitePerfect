@@ -10,7 +10,7 @@ export const tr = {
   aiStarterFillTemplate: 'Yer tutucuları doldur',
   aiGskLoginBtn: "Genspark'a giriş yap",
   aiGskLoginOk: 'Genspark’a giriş yapıldı',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Yapay zekâ asistanını aç',
   aiSummarizeBtn: 'AI Özetle',
   aiSummarizePrompt: 'Bu belgenin ana içeriğini ve önemli noktalarını özetle',

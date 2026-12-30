@@ -10,7 +10,7 @@ export const ms = {
   aiStarterFillTemplate: 'Isi ruang letak',
   aiGskLoginBtn: 'Log masuk ke Genspark',
   aiGskLoginOk: 'Berjaya log masuk ke Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Buka pembantu AI',
   aiSummarizeBtn: 'Ringkasan AI',
   aiSummarizePrompt: 'Ringkaskan kandungan utama dan perkara penting dokumen ini',

@@ -158,6 +158,58 @@ body.vib .home {
   line-height: 1;
 }
 
+.template-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 14px;
+  margin-bottom: 18px;
+}
+
+.template-strip-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.template-strip-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.template-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 5px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.template-pill:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+
+.template-pill-title {
+  font-weight: 500;
+}
+
+.template-pill-ext {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .sidebar-nav {
   display: flex;
   flex-direction: column;

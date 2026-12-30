@@ -18,7 +18,7 @@ export const ar = {
   aiQcStopped: 'تم إيقاف فحص التخطيط',
   aiGskLoginBtn: 'تسجيل الدخول إلى Genspark',
   aiGskLoginOk: 'تم تسجيل الدخول إلى Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'فتح مساعد الذكاء الاصطناعي',
   aiFactCheckBtn: 'تدقيق حقائق AI',
   aiFactCheckPrompt:

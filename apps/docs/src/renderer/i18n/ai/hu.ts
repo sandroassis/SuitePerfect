@@ -11,7 +11,7 @@ export const hu = {
   aiStarterFillTemplate: 'Töltsd ki a helyőrzőket',
   aiGskLoginBtn: 'Bejelentkezés a Gensparkba',
   aiGskLoginOk: 'Bejelentkezve a Gensparkba',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI-asszisztens megnyitása',
   aiSummarizeBtn: 'AI-összefoglalás',
   aiSummarizePrompt: 'Foglald össze a dokumentum fő tartalmát és legfontosabb pontjait',

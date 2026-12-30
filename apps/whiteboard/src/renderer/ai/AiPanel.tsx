@@ -330,7 +330,7 @@ export function AiPanel({
       data-side={side}
       hidden={!open}
       title="Genspark"
-      aria-label="Genspark"
+      aria-label="SuitePerfect IA"
       actions={
         <>
           {(history.length > 0 || failed) && (

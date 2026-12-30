@@ -10,7 +10,7 @@ export const de = {
   aiStarterFillTemplate: 'Platzhalter ausfüllen',
   aiGskLoginBtn: 'Bei Genspark anmelden',
   aiGskLoginOk: 'Bei Genspark angemeldet',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'KI-Assistenten öffnen',
   aiSummarizeBtn: 'KI-Zusammenfassung',
   aiSummarizePrompt: 'Fasse den Hauptinhalt und die Kernpunkte dieses Dokuments zusammen',

@@ -101,7 +101,7 @@ export function RibbonAiCard({ rb, locked }: { rb: RibbonTabCtx; locked: boolean
               <span
                 className={`rb-caret-hit${homeDrop === 'aiActions' ? ' active' : ''}`}
                 role="button"
-                aria-label="Genspark"
+                aria-label="SuitePerfect IA"
                 aria-haspopup="menu"
                 aria-expanded={homeDrop === 'aiActions'}
                 onMouseDown={(e) => {
@@ -117,7 +117,7 @@ export function RibbonAiCard({ rb, locked }: { rb: RibbonTabCtx; locked: boolean
                 <RbCaret />
               </span>
             </span>
-            <span>Genspark</span>
+            <span>SuitePerfect IA</span>
           </button>
           {homeDrop === 'aiActions' && (
             <div

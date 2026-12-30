@@ -18,7 +18,7 @@ export const tr = {
   aiQcStopped: 'Düzen denetimi durduruldu',
   aiGskLoginBtn: 'Genspark’a giriş yap',
   aiGskLoginOk: 'Genspark’a giriş yapıldı',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI asistanı aç',
   aiFactCheckBtn: 'AI Doğruluk Denetimi',
   aiFactCheckPrompt:

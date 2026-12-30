@@ -1285,11 +1285,11 @@ async function resolveSaveTarget(
       // rewrite an opened .htm file, or a Save As on an .html one
       join(
         current ? dirname(current) : configuredDefaultSaveDir(app),
-        `${proposed}${current ? extname(current) : '.html'}`,
+        `${proposed}${current ? extname(current) : '.sphtml'}`,
       )
     : current
       ? join(dirname(current), basename(current))
-      : join(configuredDefaultSaveDir(app), `${tm('untitledFile')}.html`)
+      : join(configuredDefaultSaveDir(app), `${tm('untitledFile')}.sphtml`)
   const picked = await showSaveDialogWithMemory(dialog, win, {
     title: tm('dlgSaveTitle'),
     defaultPath,

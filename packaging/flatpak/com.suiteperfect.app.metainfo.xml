@@ -40,6 +40,6 @@
     <mediatype type="text/html" />
   </provides>
   <releases>
-    <release version="0.15.0" date="2026-12-30" />
+    <release version="0.16.0" date="2026-12-30" />
   </releases>
 </component>

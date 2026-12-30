@@ -18,7 +18,7 @@ export const es = {
   aiQcStopped: 'Comprobación de diseño detenida',
   aiGskLoginBtn: 'Iniciar sesión en Genspark',
   aiGskLoginOk: 'Sesión iniciada en Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Abrir el asistente de IA',
   aiFactCheckBtn: 'Verificación IA',
   aiFactCheckPrompt:

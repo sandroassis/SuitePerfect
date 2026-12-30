@@ -9310,7 +9310,7 @@ export function registerDocsIpc(): void {
         title: tm('dlgSaveAs'),
         defaultPath: saveAsSuggestion(
           typeof sourcePath === 'string' ? sourcePath : null,
-          defaultName,
+          sourcePath ? defaultName : defaultName.replace(/\.docx$/i, '.spdoc'),
         ),
         filters: [
           { name: 'SuitePerfect Document', extensions: ['spdoc'] },
@@ -9997,7 +9997,7 @@ export function registerDocsIpc(): void {
       if (!filePath) {
         const result = await saveDialog(event, {
           title: tm('dlgExportPdf'),
-          defaultPath: defaultName.replace(/\.docx$/i, '') + '.pdf',
+          defaultPath: defaultName.replace(/\.(docx|spdoc)$/i, '') + '.pdf',
           filters: [{ name: 'PDF', extensions: ['pdf'] }],
         })
         if (result.canceled || !result.filePath) return { ok: false }
@@ -10348,7 +10348,7 @@ export function registerDocsIpc(): void {
       if (!filePath) {
         const result = await saveDialog(event, {
           title: tm('dlgExportHtml'),
-          defaultPath: defaultName.replace(/\.docx$/i, '') + '.html',
+          defaultPath: defaultName.replace(/\.(docx|spdoc)$/i, '') + '.html',
           filters: [{ name: 'HTML', extensions: ['html'] }],
         })
         if (result.canceled || !result.filePath) return { ok: false }
@@ -10386,7 +10386,7 @@ export function registerDocsIpc(): void {
       if (!filePath) {
         const result = await saveDialog(event, {
           title: tm('dlgExportMarkdown'),
-          defaultPath: defaultName.replace(/\.docx$/i, '') + '.md',
+          defaultPath: defaultName.replace(/\.(docx|spdoc)$/i, '') + '.md',
           filters: [{ name: 'Markdown', extensions: ['md'] }],
         })
         if (result.canceled || !result.filePath) return { ok: false }
@@ -10485,7 +10485,7 @@ export function registerDocsIpc(): void {
       if (!filePath) {
         const result = await saveDialog(event, {
           title: tm('dlgExportPdf'),
-          defaultPath: defaultName.replace(/\.docx$/i, '') + '.pdf',
+          defaultPath: defaultName.replace(/\.(docx|spdoc)$/i, '') + '.pdf',
           filters: [{ name: 'PDF', extensions: ['pdf'] }],
         })
         if (result.canceled || !result.filePath) return { ok: false }

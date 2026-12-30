@@ -346,6 +346,7 @@ export interface HomeApi {
   browse(): Promise<void>
   /** open a docs window at its start screen; `dir` = folder the first save should land in */
   newDoc(opts?: NewFileOpts): Promise<void>
+  newTemplate(id: 'proposta' | 'curriculo' | 'fluxo-caixa' | 'ata-reuniao', opts?: NewFileOpts): Promise<void>
   /** open a sheets window */
   newSheet(opts?: NewFileOpts): Promise<void>
   /** open a slides tab at its start screen (open-a-pptx) */
@@ -710,6 +711,7 @@ export const HOME_CHANNELS = {
   openPath: 'home:open-path',
   browse: 'home:browse',
   newDoc: 'home:new-doc',
+  newTemplate: 'home:new-template',
   newSheet: 'home:new-sheet',
   newSlide: 'home:new-slide',
   newMarkdown: 'home:new-markdown',

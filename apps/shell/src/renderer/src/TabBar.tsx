@@ -160,13 +160,13 @@ function HtmlIcon() {
 
 const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
   home: <HomeIcon />,
-  docs: <DocIcon />,
-  sheets: <SheetIcon />,
-  slides: <SlideIcon />,
-  pdf: <PdfIcon />,
-  markdown: <MarkdownIcon />,
-  html: <HtmlIcon />,
-  whiteboard: <FileBadge ext="whiteboard" size={18} />,
+  docs: <FileBadge ext="spdoc" size={16} />,
+  sheets: <FileBadge ext="spsheet" size={16} />,
+  slides: <FileBadge ext="spslide" size={16} />,
+  pdf: <FileBadge ext="sppdf" size={16} />,
+  markdown: <FileBadge ext="spmd" size={16} />,
+  html: <FileBadge ext="sphtml" size={16} />,
+  whiteboard: <FileBadge ext="spboard" size={16} />,
   help: <HelpIcon />,
 }
 

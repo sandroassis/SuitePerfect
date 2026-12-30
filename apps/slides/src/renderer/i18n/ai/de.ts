@@ -19,7 +19,7 @@ export const de = {
   aiQcStopped: 'Layoutprüfung gestoppt',
   aiGskLoginBtn: 'Bei Genspark anmelden',
   aiGskLoginOk: 'Bei Genspark angemeldet',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'KI-Assistenten öffnen',
   aiFactCheckBtn: 'KI-Faktencheck',
   aiFactCheckPrompt:

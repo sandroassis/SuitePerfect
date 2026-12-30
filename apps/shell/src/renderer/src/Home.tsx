@@ -2289,36 +2289,66 @@ export function Home() {
   ]
 
   function renderQuickCards() {
+    const quickTemplates: readonly {
+      id: 'proposta' | 'curriculo' | 'fluxo-caixa' | 'ata-reuniao'
+      ext: string
+      title: string
+      subtitle: string
+    }[] = [
+      { id: 'proposta', ext: 'spdoc', title: 'Proposta Comercial', subtitle: '.spdoc' },
+      { id: 'curriculo', ext: 'spdoc', title: 'Currículo Profissional', subtitle: '.spdoc' },
+      { id: 'fluxo-caixa', ext: 'spsheet', title: 'Fluxo de Caixa Mensal', subtitle: '.spsheet · PT-BR' },
+      { id: 'ata-reuniao', ext: 'spmd', title: 'Ata de Reunião', subtitle: '.spmd' },
+    ]
     return (
-      <div
-        className="quick-cards"
-        style={{ '--quick-count': NEW_ITEMS.length + 1 } as CSSProperties}
-      >
-        {NEW_ITEMS.map((item) => (
-          <button key={item.ext} className="quick-card" onClick={() => void item.action()}>
-            <FileBadge ext={item.ext} size={42} />
+      <>
+        <div
+          className="quick-cards"
+          style={{ '--quick-count': NEW_ITEMS.length + 1 } as CSSProperties}
+        >
+          {NEW_ITEMS.map((item) => (
+            <button key={item.ext} className="quick-card" onClick={() => void item.action()}>
+              <FileBadge ext={item.ext} size={42} />
+              <span className="quick-text">
+                <span className="quick-title-row">
+                  <span className="quick-title">{item.title}</span>
+                </span>
+              </span>
+            </button>
+          ))}
+          <button
+            className="quick-card"
+            onClick={() => void window.aiOffice.browse()}
+            data-tip={OPEN_LOCAL_EXTENSIONS}
+          >
+            <span className="quick-folder">
+              <FolderIcon size={18} />
+            </span>
             <span className="quick-text">
               <span className="quick-title-row">
-                <span className="quick-title">{item.title}</span>
+                <span className="quick-title">{t('openLocal')}</span>
               </span>
             </span>
           </button>
-        ))}
-        <button
-          className="quick-card"
-          onClick={() => void window.aiOffice.browse()}
-          data-tip={OPEN_LOCAL_EXTENSIONS}
-        >
-          <span className="quick-folder">
-            <FolderIcon size={18} />
-          </span>
-          <span className="quick-text">
-            <span className="quick-title-row">
-              <span className="quick-title">{t('openLocal')}</span>
-            </span>
-          </span>
-        </button>
-      </div>
+        </div>
+        <div className="template-strip" aria-label="Modelos rápidos">
+          <span className="template-strip-label">Modelos rápidos</span>
+          <div className="template-strip-list">
+            {quickTemplates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                className="template-pill"
+                onClick={() => void window.aiOffice.newTemplate(tpl.id, newFileOpts)}
+              >
+                <FileBadge ext={tpl.ext} size={20} />
+                <span className="template-pill-title">{tpl.title}</span>
+                <span className="template-pill-ext">{tpl.subtitle}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </>
     )
   }
 

@@ -10,7 +10,7 @@ export const ja = {
   aiStarterFillTemplate: 'プレースホルダーを埋めて',
   aiGskLoginBtn: 'Genspark にサインイン',
   aiGskLoginOk: 'Genspark にサインインしました',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI アシスタントを開く',
   aiSummarizeBtn: 'AI 要約',
   aiSummarizePrompt: 'この文書の主な内容と要点を要約してください',

@@ -10,7 +10,7 @@ export const ko = {
   aiStarterFillTemplate: '문서의 자리 표시자를 찾아 채워 줘',
   aiGskLoginBtn: 'Genspark 로그인',
   aiGskLoginOk: 'Genspark에 로그인했습니다',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI 도우미 열기',
   aiSummarizeBtn: 'AI 요약',
   aiSummarizePrompt: '이 문서의 주요 내용과 핵심 사항을 요약해 주세요',

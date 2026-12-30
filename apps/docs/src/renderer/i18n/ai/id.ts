@@ -10,7 +10,7 @@ export const id = {
   aiStarterFillTemplate: 'Isi semua placeholder',
   aiGskLoginBtn: 'Masuk ke Genspark',
   aiGskLoginOk: 'Berhasil masuk ke Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Buka asisten AI',
   aiSummarizeBtn: 'Ringkasan AI',
   aiSummarizePrompt: 'Ringkas isi utama dan poin-poin penting dokumen ini',

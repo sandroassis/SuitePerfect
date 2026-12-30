@@ -385,7 +385,21 @@ const PTBR_FOLDED_TO_EN: ReadonlyMap<string, string> = (() => {
   return map
 })()
 
-let ptBrFormulaMode = true
+const PTBR_STORAGE_KEY = 'suiteperfect.ptbrFormulas'
+
+function readInitialPtBrMode(): boolean {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PTBR_STORAGE_KEY) : null
+    if (raw === '0' || raw === 'false') return false
+    if (raw === '1' || raw === 'true') return true
+  } catch {
+    // non-browser or restricted storage
+  }
+  return true
+}
+
+let ptBrFormulaMode = readInitialPtBrMode()
+const ptBrListeners = new Set<() => void>()
 
 /** Whether SuitePerfect displays and edits spreadsheet formulas in PT-BR. */
 export function isPtBrFormulaMode(): boolean {
@@ -393,7 +407,21 @@ export function isPtBrFormulaMode(): boolean {
 }
 
 export function setPtBrFormulaMode(enabled: boolean): void {
+  if (ptBrFormulaMode === enabled) return
   ptBrFormulaMode = enabled
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PTBR_STORAGE_KEY, enabled ? '1' : '0')
+    }
+  } catch {
+    // ignore storage errors
+  }
+  for (const listener of ptBrListeners) listener()
+}
+
+export function onPtBrFormulaModeChange(listener: () => void): () => void {
+  ptBrListeners.add(listener)
+  return () => ptBrListeners.delete(listener)
 }
 
 const isIdentStart = (ch: string | undefined): boolean =>

@@ -18,7 +18,7 @@ export const th = {
   aiQcStopped: 'หยุดการตรวจสอบเลย์เอาต์แล้ว',
   aiGskLoginBtn: 'ลงชื่อเข้าใช้ Genspark',
   aiGskLoginOk: 'ลงชื่อเข้าใช้ Genspark แล้ว',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'เปิดผู้ช่วย AI',
   aiFactCheckBtn: 'ตรวจสอบข้อเท็จจริง AI',
   aiFactCheckPrompt:

@@ -18,7 +18,7 @@ export const ms = {
   aiQcStopped: 'Semakan susun atur dihentikan',
   aiGskLoginBtn: 'Log masuk ke Genspark',
   aiGskLoginOk: 'Berjaya log masuk ke Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Buka pembantu AI',
   aiFactCheckBtn: 'Semak Fakta AI',
   aiFactCheckPrompt:

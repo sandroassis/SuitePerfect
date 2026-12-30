@@ -18,7 +18,7 @@ export const ja = {
   aiQcStopped: 'レイアウトチェックを停止しました',
   aiGskLoginBtn: 'Genspark にサインイン',
   aiGskLoginOk: 'Genspark にサインインしました',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI アシスタントを開く',
   aiFactCheckBtn: 'AI ファクトチェック',
   aiFactCheckPrompt:

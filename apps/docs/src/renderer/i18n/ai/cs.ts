@@ -10,7 +10,7 @@ export const cs = {
   aiStarterFillTemplate: 'Vyplnit zástupné texty',
   aiGskLoginBtn: 'Přihlásit se ke Genspark',
   aiGskLoginOk: 'Přihlášeno ke Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Otevřít asistenta AI',
   aiSummarizeBtn: 'Shrnutí AI',
   aiSummarizePrompt: 'Shrňte hlavní obsah a klíčové body tohoto dokumentu',

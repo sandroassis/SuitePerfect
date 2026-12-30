@@ -10,7 +10,7 @@ export const he = {
   aiStarterFillTemplate: 'מצא ומלא את מצייני המיקום במסמך',
   aiGskLoginBtn: 'התחבר ל-Genspark',
   aiGskLoginOk: 'מחובר ל-Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'פתיחת עוזר ה-AI',
   aiSummarizeBtn: 'סיכום AI',
   aiSummarizePrompt: 'סכם את התוכן העיקרי ואת הנקודות המרכזיות של מסמך זה',

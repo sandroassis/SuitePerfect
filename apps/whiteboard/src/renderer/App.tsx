@@ -3006,7 +3006,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                 className="icon-button labeled genspark-toggle"
                 type="button"
                 data-tip="Genspark"
-                aria-label="Genspark"
+                aria-label="SuitePerfect IA"
                 aria-pressed={aiOpen}
                 onClick={() => {
                   setPanel(undefined)
@@ -3014,7 +3014,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                 }}
               >
                 <GensparkMark size={18} />
-                <span className="button-text">Genspark</span>
+                <span className="button-text">SuitePerfect IA</span>
               </button>
               <span className="divider" />
             </>

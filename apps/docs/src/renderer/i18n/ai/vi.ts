@@ -10,7 +10,7 @@ export const vi = {
   aiStarterFillTemplate: 'Điền vào các vị trí giữ chỗ',
   aiGskLoginBtn: 'Đăng nhập vào Genspark',
   aiGskLoginOk: 'Đã đăng nhập Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Mở trợ lý AI',
   aiSummarizeBtn: 'AI Tóm tắt',
   aiSummarizePrompt: 'Tóm tắt nội dung chính và các ý quan trọng của tài liệu này',

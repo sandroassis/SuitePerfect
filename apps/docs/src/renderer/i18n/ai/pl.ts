@@ -10,7 +10,7 @@ export const pl = {
   aiStarterFillTemplate: 'Uzupełnij symbole zastępcze',
   aiGskLoginBtn: 'Zaloguj się do Genspark',
   aiGskLoginOk: 'Zalogowano do Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Otwórz asystenta AI',
   aiSummarizeBtn: 'Podsumowanie AI',
   aiSummarizePrompt: 'Podsumuj główną treść i kluczowe punkty tego dokumentu',

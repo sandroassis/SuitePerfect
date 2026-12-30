@@ -11,7 +11,7 @@ export const it = {
   aiStarterFillTemplate: 'Compila i segnaposto',
   aiGskLoginBtn: 'Accedi a Genspark',
   aiGskLoginOk: 'Accesso a Genspark effettuato',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: "Apri l'assistente IA",
   aiSummarizeBtn: 'Riassunto IA',
   aiSummarizePrompt: 'Riassumi il contenuto principale e i punti chiave di questo documento',

@@ -18,7 +18,7 @@ export const it = {
   aiQcStopped: 'Controllo del layout interrotto',
   aiGskLoginBtn: 'Accedi a Genspark',
   aiGskLoginOk: 'Accesso a Genspark effettuato',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: "Apri l'assistente IA",
   aiFactCheckBtn: 'Fact-check IA',
   aiFactCheckPrompt:

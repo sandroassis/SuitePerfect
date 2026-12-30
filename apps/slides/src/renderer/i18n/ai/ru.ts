@@ -18,7 +18,7 @@ export const ru = {
   aiQcStopped: 'Проверка макета остановлена',
   aiGskLoginBtn: 'Войти в Genspark',
   aiGskLoginOk: 'Выполнен вход в Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'Открыть ИИ-помощника',
   aiFactCheckBtn: 'ИИ-фактчекинг',
   aiFactCheckPrompt:

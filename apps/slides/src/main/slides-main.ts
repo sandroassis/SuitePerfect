@@ -7665,7 +7665,10 @@ export function registerSlidesIpc(): void {
     if (!session) return { ok: false, error: 'no file open' }
     const parent = dialogParent()
     const options = {
-      defaultPath: saveAsSuggestion(session.path, defaultName),
+      defaultPath: saveAsSuggestion(
+        session.path,
+        session.path ? defaultName : defaultName.replace(/\.pptx$/i, '.spslide'),
+      ),
       filters: [
         { name: 'SuitePerfect Presentation', extensions: ['spslide'] },
         { name: 'PowerPoint', extensions: ['pptx'] },

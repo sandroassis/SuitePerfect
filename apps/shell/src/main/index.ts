@@ -64,6 +64,7 @@ import {
 } from '../../../whiteboard/src/main/whiteboard-main'
 import type { BoardPicture } from '../../../whiteboard/src/main/board-picture'
 import { LEGACY_VISIO_RE, VISIO_EXTENSIONS } from '../../../whiteboard/src/shared/visio'
+import { generatePtBrTemplate, type SuiteTemplateId } from './ptbr-templates'
 import { OPENABLE_EXTENSIONS, OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { insertPictureInTab } from '../../../slides/src/main/external-picture'
 import { insertIntoLatestTab, type InsertHost } from './whiteboard-insert'
@@ -5338,10 +5339,10 @@ async function newSheetTab(recoverAs?: string): Promise<void> {
   // recoverAs: the would-be path of a new workbook whose recovery copy
   // survived a crash; the sheets module offers it under that name
   const dir = newFileDir('sheet')
-  let suggestedPath = recoverAs ?? uniquePathIn(dir, `${tm('untitledSheet')}.xlsx`)
+  let suggestedPath = recoverAs ?? uniquePathIn(dir, `${tm('untitledSheet')}.spsheet`)
   // nothing is on disk yet, so two new tabs would otherwise be promised the same name
   for (let i = 2; !recoverAs && sheetsSuggestedPathTaken(suggestedPath); i++)
-    suggestedPath = uniquePathIn(dir, `${tm('untitledSheet')} ${i}.xlsx`)
+    suggestedPath = uniquePathIn(dir, `${tm('untitledSheet')} ${i}.spsheet`)
   try {
     // under the import root so the session-close cleanup removes it like an import copy
     const tempDir = join(app.getPath('temp'), 'genoffice-imports', randomUUID())
@@ -6011,6 +6012,24 @@ function registerHomeIpc(): void {
     rememberPendingDir('doc', opts)
     newDocTab()
   })
+
+  ipcMain.handle(
+    HOME_CHANNELS.newTemplate,
+    async (_event, id: SuiteTemplateId, opts?: NewFileOpts) => {
+      try {
+        const kind = id === 'fluxo-caixa' ? 'sheet' : id === 'ata-reuniao' ? 'md' : 'doc'
+        rememberPendingDir(kind, opts)
+        const tpl = await generatePtBrTemplate(id)
+        const dir = newFileDir(kind)
+        mkdirSync(dir, { recursive: true })
+        const filePath = uniquePathIn(dir, tpl.fileName)
+        await atomicWriteFile(filePath, tpl.bytes)
+        if (routeDocumentPath(filePath)) recordStarPromptDocOpen()
+      } catch (err) {
+        surfaceNewTabError(err)
+      }
+    },
+  )
 
   ipcMain.handle(HOME_CHANNELS.newSheet, (_event, opts?: NewFileOpts) => {
     rememberPendingDir('sheet', opts)

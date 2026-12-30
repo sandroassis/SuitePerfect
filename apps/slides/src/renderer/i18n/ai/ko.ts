@@ -18,7 +18,7 @@ export const ko = {
   aiQcStopped: '레이아웃 검사를 중지했습니다',
   aiGskLoginBtn: 'Genspark 로그인',
   aiGskLoginOk: 'Genspark에 로그인했습니다',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI 도우미 열기',
   aiFactCheckBtn: 'AI 팩트체크',
   aiFactCheckPrompt:

@@ -10,7 +10,7 @@ export const nl = {
   aiStarterFillTemplate: 'Vul de tijdelijke aanduidingen in',
   aiGskLoginBtn: 'Aanmelden bij Genspark',
   aiGskLoginOk: 'Aangemeld bij Genspark',
-  aiPanelTitle: 'Genspark',
+  aiPanelTitle: 'SuitePerfect IA',
   aiOpenAssistant: 'AI-assistent openen',
   aiSummarizeBtn: 'AI-samenvatting',
   aiSummarizePrompt: 'Vat de hoofdinhoud en kernpunten van dit document samen',

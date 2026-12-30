@@ -7258,6 +7258,94 @@ export function App({
                 range.setValue(rawInput)
               }
             },
+            insertRowInBlock(originRow, originCol, rows, cols, atRowOffset) {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (!sheet) return
+              const values = sheet.getRange(originRow, originCol, rows, cols).getValues() as unknown[][]
+              const formulas = sheet.getRange(originRow, originCol, rows, cols).getFormulas() as unknown[][]
+              const pickCell = (r: number, c: number): unknown => {
+                const f = formulas?.[r]?.[c]
+                if (typeof f === 'string' && f.startsWith('=')) return f
+                const v = values?.[r]?.[c]
+                return v === null || v === undefined ? '' : v
+              }
+              const nextRows: unknown[][] = []
+              for (let r = 0; r <= rows; r++) {
+                if (r === atRowOffset) {
+                  nextRows.push(Array.from({ length: cols }, () => ''))
+                } else {
+                  const srcR = r < atRowOffset ? r : r - 1
+                  nextRows.push(Array.from({ length: cols }, (_, c) => pickCell(srcR, c)))
+                }
+              }
+              sheet.getRange(originRow, originCol, rows + 1, cols).setValues(nextRows as never)
+            },
+            deleteRowInBlock(originRow, originCol, rows, cols, atRowOffset) {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (!sheet || rows <= 1) return
+              const values = sheet.getRange(originRow, originCol, rows, cols).getValues() as unknown[][]
+              const formulas = sheet.getRange(originRow, originCol, rows, cols).getFormulas() as unknown[][]
+              const pickCell = (r: number, c: number): unknown => {
+                const f = formulas?.[r]?.[c]
+                if (typeof f === 'string' && f.startsWith('=')) return f
+                const v = values?.[r]?.[c]
+                return v === null || v === undefined ? '' : v
+              }
+              const nextRows: unknown[][] = []
+              for (let r = 0; r < rows; r++) {
+                if (r === atRowOffset) continue
+                nextRows.push(Array.from({ length: cols }, (_, c) => pickCell(r, c)))
+              }
+              // Clear the vacated bottom row
+              nextRows.push(Array.from({ length: cols }, () => ''))
+              sheet.getRange(originRow, originCol, rows, cols).setValues(nextRows as never)
+            },
+            insertColInBlock(originRow, originCol, rows, cols, atColOffset) {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (!sheet) return
+              const values = sheet.getRange(originRow, originCol, rows, cols).getValues() as unknown[][]
+              const formulas = sheet.getRange(originRow, originCol, rows, cols).getFormulas() as unknown[][]
+              const pickCell = (r: number, c: number): unknown => {
+                const f = formulas?.[r]?.[c]
+                if (typeof f === 'string' && f.startsWith('=')) return f
+                const v = values?.[r]?.[c]
+                return v === null || v === undefined ? '' : v
+              }
+              const nextRows: unknown[][] = []
+              for (let r = 0; r < rows; r++) {
+                const rowArr: unknown[] = []
+                for (let c = 0; c <= cols; c++) {
+                  if (c === atColOffset) rowArr.push('')
+                  else rowArr.push(pickCell(r, c < atColOffset ? c : c - 1))
+                }
+                nextRows.push(rowArr)
+              }
+              sheet.getRange(originRow, originCol, rows, cols + 1).setValues(nextRows as never)
+            },
+            deleteColInBlock(originRow, originCol, rows, cols, atColOffset) {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (!sheet || cols <= 1) return
+              const values = sheet.getRange(originRow, originCol, rows, cols).getValues() as unknown[][]
+              const formulas = sheet.getRange(originRow, originCol, rows, cols).getFormulas() as unknown[][]
+              const pickCell = (r: number, c: number): unknown => {
+                const f = formulas?.[r]?.[c]
+                if (typeof f === 'string' && f.startsWith('=')) return f
+                const v = values?.[r]?.[c]
+                return v === null || v === undefined ? '' : v
+              }
+              const nextRows: unknown[][] = []
+              for (let r = 0; r < rows; r++) {
+                const rowArr: unknown[] = []
+                for (let c = 0; c < cols; c++) {
+                  if (c === atColOffset) continue
+                  rowArr.push(pickCell(r, c))
+                }
+                // Clear the vacated rightmost column
+                rowArr.push('')
+                nextRows.push(rowArr)
+              }
+              sheet.getRange(originRow, originCol, rows, cols).setValues(nextRows as never)
+            },
             detectUsedBounds() {
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
               if (!sheet) return null

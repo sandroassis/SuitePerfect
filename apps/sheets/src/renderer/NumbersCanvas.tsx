@@ -54,6 +54,38 @@ export interface NumbersSheetBridge {
   ): NumbersCellData[][]
   /** Write a user-entered value or PT-BR/EN formula to a single cell (0-based). */
   writeCell(row: number, col: number, rawInput: string): void
+  /** Insert a blank row inside a table's backing block, shifting lower rows down by 1. */
+  insertRowInBlock(
+    originRow: number,
+    originCol: number,
+    rows: number,
+    cols: number,
+    atRowOffset: number,
+  ): void
+  /** Delete a row inside a table's backing block, shifting lower rows up by 1. */
+  deleteRowInBlock(
+    originRow: number,
+    originCol: number,
+    rows: number,
+    cols: number,
+    atRowOffset: number,
+  ): void
+  /** Insert a blank column inside a table's backing block, shifting right columns by 1. */
+  insertColInBlock(
+    originRow: number,
+    originCol: number,
+    rows: number,
+    cols: number,
+    atColOffset: number,
+  ): void
+  /** Delete a column inside a table's backing block, shifting right columns left by 1. */
+  deleteColInBlock(
+    originRow: number,
+    originCol: number,
+    rows: number,
+    cols: number,
+    atColOffset: number,
+  ): void
   /** Detect used data bounds on the active worksheet so Table 1 wraps existing data. */
   detectUsedBounds(): { rows: number; cols: number } | null
   /** Stable identifier for the current workbook+sheet (for persisting layout). */
@@ -73,8 +105,8 @@ export function columnIndexToLetters(colIndex: number): string {
 
 export function clampTableDimensions(rows: number, cols: number): { rows: number; cols: number } {
   return {
-    rows: Math.max(2, Math.min(60, Math.round(rows))),
-    cols: Math.max(2, Math.min(26, Math.round(cols))),
+    rows: Math.max(1, Math.min(60, Math.round(rows))),
+    cols: Math.max(1, Math.min(26, Math.round(cols))),
   }
 }
 
@@ -84,7 +116,6 @@ export function nextTableOriginRow(tables: readonly NumbersTableModel[]): number
   for (const t of tables) {
     maxBottom = Math.max(maxBottom, t.originRow + t.rows)
   }
-  // Leave a 2-row visual gap in the underlying Excel sheet between tables
   return maxBottom + 2
 }
 
@@ -113,7 +144,6 @@ function loadSavedState(key: string): NumbersSavedState | null {
     const raw = localStorage.getItem(STORAGE_PREFIX + key)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    // Backwards compatible with v0.18.0 array format
     if (Array.isArray(parsed)) {
       const tables = parsed.filter(isValidTable)
       return tables.length > 0 ? { tables, texts: [], images: [] } : null
@@ -135,7 +165,7 @@ function saveState(key: string, state: NumbersSavedState): void {
   try {
     localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(state))
   } catch {
-    // ignore storage quota errors (e.g. very large embedded images)
+    // ignore storage quota errors
   }
 }
 
@@ -143,6 +173,15 @@ interface ActiveCellRef {
   readonly tableId: string
   readonly r: number
   readonly c: number
+  readonly mode: 'cell' | 'row' | 'col'
+}
+
+interface HeaderContextMenu {
+  readonly kind: 'row' | 'col'
+  readonly tableId: string
+  readonly index: number
+  readonly x: number
+  readonly y: number
 }
 
 interface NumbersCanvasProps {
@@ -188,11 +227,17 @@ export function NumbersCanvas({
   const [texts, setTexts] = useState<NumbersTextItem[]>(initial.texts)
   const [images, setImages] = useState<NumbersImageItem[]>(initial.images)
 
-  const [active, setActive] = useState<ActiveCellRef | null>(() => ({
-    tableId: initial.tables[0]?.id ?? 'tbl-1',
-    r: 1,
-    c: 1,
-  }))
+  const [active, setActive] = useState<ActiveCellRef | null>(() => {
+    const first = initial.tables[0]
+    if (!first) return null
+    return {
+      tableId: first.id,
+      r: Math.min(1, first.rows - 1),
+      c: Math.min(1, first.cols - 1),
+      mode: 'cell',
+    }
+  })
+  const [headerMenu, setHeaderMenu] = useState<HeaderContextMenu | null>(null)
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
   const [editing, setEditing] = useState<ActiveCellRef | null>(null)
@@ -204,29 +249,41 @@ export function NumbersCanvas({
   const editInputRef = useRef<HTMLInputElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Re-initialize if user switches sheets/workbooks while in Numbers mode
   useEffect(() => {
     const next = buildInitialState()
     setTables(next.tables)
     setTexts(next.texts)
     setImages(next.images)
     setEditing(null)
+    setHeaderMenu(null)
     setSelectedItemId(null)
     setEditingTextId(null)
     setRefreshTick((n) => n + 1)
   }, [sheetKey, buildInitialState])
 
-  // Persist layout & freeform items
   useEffect(() => {
     saveState(sheetKey, { tables, texts, images })
   }, [sheetKey, tables, texts, images])
 
-  // Refresh cell values when formula language toggles
   useEffect(() => {
     setRefreshTick((n) => n + 1)
   }, [ptBrFormulas])
 
-  // Snapshot of all table cell matrices from the real Univer worksheet
+  // Close header context menu on outside click or Escape
+  useEffect(() => {
+    if (!headerMenu) return
+    const close = (): void => setHeaderMenu(null)
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setHeaderMenu(null)
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [headerMenu])
+
   const tableData = useMemo(() => {
     void refreshTick
     const map = new Map<string, NumbersCellData[][]>()
@@ -249,16 +306,30 @@ export function NumbersCanvas({
 
   const activeAddress = useMemo(() => {
     if (!active || !activeTable) return ''
+    if (active.mode === 'col') {
+      const colLetter = columnIndexToLetters(activeTable.originCol + active.c)
+      return `Col ${colLetter}`
+    }
+    if (active.mode === 'row') {
+      return `Linha ${activeTable.originRow + active.r + 1}`
+    }
     return `${columnIndexToLetters(activeTable.originCol + active.c)}${activeTable.originRow + active.r + 1}`
   }, [active, activeTable])
+
+  const triggerRefresh = useCallback(() => {
+    setRefreshTick((n) => n + 1)
+    window.setTimeout(() => setRefreshTick((n) => n + 1), 80)
+  }, [])
 
   const startEditing = useCallback(
     (ref: ActiveCellRef, seed?: string) => {
       const grid = tableData.get(ref.tableId)
       const cell = grid?.[ref.r]?.[ref.c] ?? { value: '', formula: '' }
+      const cellRef: ActiveCellRef = { tableId: ref.tableId, r: ref.r, c: ref.c, mode: 'cell' }
       setSelectedItemId(null)
-      setActive(ref)
-      setEditing(ref)
+      setHeaderMenu(null)
+      setActive(cellRef)
+      setEditing(cellRef)
       setDraft(seed !== undefined ? seed : cell.formula || cell.value)
       requestAnimationFrame(() => {
         editInputRef.current?.focus()
@@ -275,17 +346,16 @@ export function NumbersCanvas({
       if (!tbl) return
       bridge.writeCell(tbl.originRow + ref.r, tbl.originCol + ref.c, text)
       setEditing(null)
-      setRefreshTick((n) => n + 1)
-      window.setTimeout(() => setRefreshTick((n) => n + 1), 80)
+      triggerRefresh()
     },
-    [bridge, tables],
+    [bridge, tables, triggerRefresh],
   )
 
   const moveSelection = useCallback(
     (table: NumbersTableModel, r: number, c: number) => {
       const nextR = Math.max(0, Math.min(table.rows - 1, r))
       const nextC = Math.max(0, Math.min(table.cols - 1, c))
-      setActive({ tableId: table.id, r: nextR, c: nextC })
+      setActive({ tableId: table.id, r: nextR, c: nextC, mode: 'cell' })
     },
     [],
   )
@@ -297,8 +367,88 @@ export function NumbersCanvas({
     [],
   )
 
+  // Insert/delete rows or columns at any index inside a table
+  const handleInsertRowAt = useCallback(
+    (tableId: string, atRowOffset: number) => {
+      const tbl = tables.find((t) => t.id === tableId)
+      if (!tbl) return
+      const next = clampTableDimensions(tbl.rows + 1, tbl.cols)
+      if (next.rows === tbl.rows) return
+      bridge.insertRowInBlock(tbl.originRow, tbl.originCol, tbl.rows, tbl.cols, atRowOffset)
+      updateTable(tableId, (t) => ({ ...t, rows: next.rows }))
+      setActive({
+        tableId,
+        r: Math.min(atRowOffset, next.rows - 1),
+        c: 0,
+        mode: 'row',
+      })
+      setHeaderMenu(null)
+      triggerRefresh()
+    },
+    [bridge, tables, triggerRefresh, updateTable],
+  )
+
+  const handleDeleteRowAt = useCallback(
+    (tableId: string, atRowOffset: number) => {
+      const tbl = tables.find((t) => t.id === tableId)
+      if (!tbl || tbl.rows <= 1) return
+      const next = clampTableDimensions(tbl.rows - 1, tbl.cols)
+      bridge.deleteRowInBlock(tbl.originRow, tbl.originCol, tbl.rows, tbl.cols, atRowOffset)
+      updateTable(tableId, (t) => ({ ...t, rows: next.rows }))
+      setActive({
+        tableId,
+        r: Math.min(atRowOffset, next.rows - 1),
+        c: 0,
+        mode: 'row',
+      })
+      setHeaderMenu(null)
+      triggerRefresh()
+    },
+    [bridge, tables, triggerRefresh, updateTable],
+  )
+
+  const handleInsertColAt = useCallback(
+    (tableId: string, atColOffset: number) => {
+      const tbl = tables.find((t) => t.id === tableId)
+      if (!tbl) return
+      const next = clampTableDimensions(tbl.rows, tbl.cols + 1)
+      if (next.cols === tbl.cols) return
+      bridge.insertColInBlock(tbl.originRow, tbl.originCol, tbl.rows, tbl.cols, atColOffset)
+      updateTable(tableId, (t) => ({ ...t, cols: next.cols }))
+      setActive({
+        tableId,
+        r: 0,
+        c: Math.min(atColOffset, next.cols - 1),
+        mode: 'col',
+      })
+      setHeaderMenu(null)
+      triggerRefresh()
+    },
+    [bridge, tables, triggerRefresh, updateTable],
+  )
+
+  const handleDeleteColAt = useCallback(
+    (tableId: string, atColOffset: number) => {
+      const tbl = tables.find((t) => t.id === tableId)
+      if (!tbl || tbl.cols <= 1) return
+      const next = clampTableDimensions(tbl.rows, tbl.cols - 1)
+      bridge.deleteColInBlock(tbl.originRow, tbl.originCol, tbl.rows, tbl.cols, atColOffset)
+      updateTable(tableId, (t) => ({ ...t, cols: next.cols }))
+      setActive({
+        tableId,
+        r: 0,
+        c: Math.min(atColOffset, next.cols - 1),
+        mode: 'col',
+      })
+      setHeaderMenu(null)
+      triggerRefresh()
+    },
+    [bridge, tables, triggerRefresh, updateTable],
+  )
+
   const addNewTable = useCallback(() => {
     setSelectedItemId(null)
+    setHeaderMenu(null)
     setTables((prev) => {
       const num = prev.length + 1
       const last = prev[prev.length - 1]
@@ -314,7 +464,7 @@ export function NumbersCanvas({
         rows: 6,
         cols: 4,
       }
-      setActive({ tableId: newTbl.id, r: 1, c: 1 })
+      setActive({ tableId: newTbl.id, r: 1, c: 1, mode: 'cell' })
       return [...prev, newTbl]
     })
   }, [])
@@ -333,6 +483,7 @@ export function NumbersCanvas({
     }
     setTexts((prev) => [...prev, item])
     setActive(null)
+    setHeaderMenu(null)
     setSelectedItemId(id)
     setEditingTextId(id)
   }, [texts.length])
@@ -357,6 +508,7 @@ export function NumbersCanvas({
           { id, x: 520, y: 48 + (prev.length % 4) * 32, width, height, src, alt: file.name },
         ])
         setActive(null)
+        setHeaderMenu(null)
         setSelectedItemId(id)
       }
       probe.src = src
@@ -379,12 +531,13 @@ export function NumbersCanvas({
     setTables((prev) => {
       if (prev.length <= 1) return prev
       const next = prev.filter((t) => t.id !== id)
-      setActive((cur) => (cur?.tableId === id ? { tableId: next[0]!.id, r: 0, c: 0 } : cur))
+      setActive((cur) =>
+        cur?.tableId === id ? { tableId: next[0]!.id, r: 0, c: 0, mode: 'cell' } : cur,
+      )
       return next
     })
   }, [])
 
-  // Dragging a table by its top-left circle handle
   const startDragTable = useCallback(
     (table: NumbersTableModel, e: React.MouseEvent) => {
       e.preventDefault()
@@ -409,7 +562,6 @@ export function NumbersCanvas({
     [updateTable],
   )
 
-  // Dragging a freeform text or image element
   const startDragElement = useCallback(
     (
       kind: 'text' | 'image',
@@ -442,7 +594,6 @@ export function NumbersCanvas({
     [],
   )
 
-  // Resizing a freeform image preserving aspect ratio
   const startResizeImage = useCallback((img: NumbersImageItem, e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -465,7 +616,6 @@ export function NumbersCanvas({
     window.addEventListener('mouseup', onUp)
   }, [])
 
-  // Dragging a table resize handle (cols, rows, or both)
   const startResizeTable = useCallback(
     (table: NumbersTableModel, axis: 'cols' | 'rows' | 'both', e: React.MouseEvent) => {
       e.preventDefault()
@@ -484,11 +634,19 @@ export function NumbersCanvas({
         const deltaRows = axis === 'cols' ? 0 : Math.round(dy / CELL_H)
         const next = clampTableDimensions(origRows + deltaRows, origCols + deltaCols)
         updateTable(table.id, (t) => ({ ...t, rows: next.rows, cols: next.cols }))
+        setActive((cur) =>
+          cur && cur.tableId === table.id
+            ? {
+                ...cur,
+                r: Math.min(cur.r, next.rows - 1),
+                c: Math.min(cur.c, next.cols - 1),
+              }
+            : cur,
+        )
       }
       const onUp = (): void => {
         window.removeEventListener('mousemove', onMove)
         window.removeEventListener('mouseup', onUp)
-        // A quick click without dragging adds 1 column / 1 row
         if (!dragged) {
           updateTable(table.id, (t) => {
             const next = clampTableDimensions(
@@ -505,7 +663,6 @@ export function NumbersCanvas({
     [updateTable],
   )
 
-  // Keyboard navigation on the active table when not editing an input
   const handleCanvasKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (editing || editingTitleId || editingTextId) return
@@ -534,8 +691,18 @@ export function NumbersCanvas({
         startEditing(active)
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault()
-        bridge.writeCell(activeTable.originRow + active.r, activeTable.originCol + active.c, '')
-        setRefreshTick((n) => n + 1)
+        if (active.mode === 'row') {
+          for (let c = 0; c < activeTable.cols; c++) {
+            bridge.writeCell(activeTable.originRow + active.r, activeTable.originCol + c, '')
+          }
+        } else if (active.mode === 'col') {
+          for (let r = 0; r < activeTable.rows; r++) {
+            bridge.writeCell(activeTable.originRow + r, activeTable.originCol + active.c, '')
+          }
+        } else {
+          bridge.writeCell(activeTable.originRow + active.r, activeTable.originCol + active.c, '')
+        }
+        triggerRefresh()
       } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         startEditing(active, e.key)
@@ -551,6 +718,7 @@ export function NumbersCanvas({
       moveSelection,
       selectedItemId,
       startEditing,
+      triggerRefresh,
     ],
   )
 
@@ -593,8 +761,67 @@ export function NumbersCanvas({
           <button type="button" className="numbers-tool-btn" onClick={organizeTables}>
             Organizar
           </button>
+
+          {/* Contextual quick insert/delete buttons when a row or column is selected */}
+          {active && activeTable && active.mode === 'row' && (
+            <>
+              <span className="numbers-toolbar-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="numbers-tool-btn"
+                onClick={() => handleInsertRowAt(activeTable.id, active.r)}
+              >
+                + Linha acima
+              </button>
+              <button
+                type="button"
+                className="numbers-tool-btn"
+                onClick={() => handleInsertRowAt(activeTable.id, active.r + 1)}
+              >
+                + Linha abaixo
+              </button>
+              {activeTable.rows > 1 && (
+                <button
+                  type="button"
+                  className="numbers-tool-btn"
+                  onClick={() => handleDeleteRowAt(activeTable.id, active.r)}
+                >
+                  Excluir linha
+                </button>
+              )}
+            </>
+          )}
+          {active && activeTable && active.mode === 'col' && (
+            <>
+              <span className="numbers-toolbar-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="numbers-tool-btn"
+                onClick={() => handleInsertColAt(activeTable.id, active.c)}
+              >
+                + Coluna antes
+              </button>
+              <button
+                type="button"
+                className="numbers-tool-btn"
+                onClick={() => handleInsertColAt(activeTable.id, active.c + 1)}
+              >
+                + Coluna depois
+              </button>
+              {activeTable.cols > 1 && (
+                <button
+                  type="button"
+                  className="numbers-tool-btn"
+                  onClick={() => handleDeleteColAt(activeTable.id, active.c)}
+                >
+                  Excluir coluna
+                </button>
+              )}
+            </>
+          )}
+
           <span className="numbers-toolbar-sep" aria-hidden="true" />
-          <span className="numbers-cell-ref" title="Célula selecionada na planilha">
+          <span className="numbers-cell-ref" title="Seleção atual na planilha">
             {activeAddress || '—'}
           </span>
           <span className="numbers-fx-badge" aria-hidden="true">
@@ -611,7 +838,7 @@ export function NumbersCanvas({
             }
             onFocus={() => {
               if (active && !editing) {
-                setEditing(active)
+                setEditing({ ...active, mode: 'cell' })
                 setDraft(activeCellData.formula || activeCellData.value)
               }
             }}
@@ -649,6 +876,7 @@ export function NumbersCanvas({
           if (e.target === e.currentTarget) {
             if (editing) commitEdit(editing, draft)
             setActive(null)
+            setHeaderMenu(null)
             setSelectedItemId(null)
             setEditingTextId(null)
           }
@@ -666,6 +894,7 @@ export function NumbersCanvas({
               onMouseDown={(e) => {
                 e.stopPropagation()
                 setActive(null)
+                setHeaderMenu(null)
                 setSelectedItemId(item.id)
                 if (!isEditingThis) startDragElement('text', item.id, item.x, item.y, e)
               }}
@@ -771,6 +1000,7 @@ export function NumbersCanvas({
               onMouseDown={(e) => {
                 e.stopPropagation()
                 setActive(null)
+                setHeaderMenu(null)
                 setEditingTextId(null)
                 setSelectedItemId(img.id)
                 startDragElement('image', img.id, img.x, img.y, e)
@@ -816,7 +1046,9 @@ export function NumbersCanvas({
                 e.stopPropagation()
                 setSelectedItemId(null)
                 setEditingTextId(null)
-                if (!isTableActive) setActive({ tableId: table.id, r: 0, c: 0 })
+                if (!isTableActive) {
+                  setActive({ tableId: table.id, r: 0, c: 0, mode: 'cell' })
+                }
               }}
             >
               {/* Top chrome: move circle handle + detached column header pills + add/resize columns handle */}
@@ -833,13 +1065,34 @@ export function NumbersCanvas({
 
                 <div className="numbers-col-headers">
                   {Array.from({ length: table.cols }, (_, c) => {
-                    const colActive = isTableActive && active?.c === c
+                    const colActive =
+                      isTableActive &&
+                      (active?.mode === 'col' ? active.c === c : active?.c === c)
+                    const colWholeSelected = isTableActive && active?.mode === 'col' && active.c === c
                     return (
                       <div
                         key={c}
-                        className={`numbers-col-pill${colActive ? ' is-active' : ''}`}
+                        className={`numbers-col-pill${colActive ? ' is-active' : ''}${colWholeSelected ? ' is-whole' : ''}`}
                         style={{ width: CELL_W }}
-                        onClick={() => setActive({ tableId: table.id, r: 0, c })}
+                        title="Clique para selecionar a coluna inteira • Botão direito para inserir/excluir coluna"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (editing) commitEdit(editing, draft)
+                          setHeaderMenu(null)
+                          setActive({ tableId: table.id, r: 0, c, mode: 'col' })
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          setActive({ tableId: table.id, r: 0, c, mode: 'col' })
+                          setHeaderMenu({
+                            kind: 'col',
+                            tableId: table.id,
+                            index: c,
+                            x: e.clientX,
+                            y: e.clientY,
+                          })
+                        }}
                       >
                         {columnIndexToLetters(table.originCol + c)}
                       </div>
@@ -912,13 +1165,34 @@ export function NumbersCanvas({
               <div className="numbers-body-row">
                 <div className="numbers-row-headers">
                   {Array.from({ length: table.rows }, (_, r) => {
-                    const rowActive = isTableActive && active?.r === r
+                    const rowActive =
+                      isTableActive &&
+                      (active?.mode === 'row' ? active.r === r : active?.r === r)
+                    const rowWholeSelected = isTableActive && active?.mode === 'row' && active.r === r
                     return (
                       <div
                         key={r}
-                        className={`numbers-row-pill${rowActive ? ' is-active' : ''}`}
+                        className={`numbers-row-pill${rowActive ? ' is-active' : ''}${rowWholeSelected ? ' is-whole' : ''}`}
                         style={{ height: CELL_H }}
-                        onClick={() => setActive({ tableId: table.id, r, c: 0 })}
+                        title="Clique para selecionar a linha inteira • Botão direito para inserir/excluir linha"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (editing) commitEdit(editing, draft)
+                          setHeaderMenu(null)
+                          setActive({ tableId: table.id, r, c: 0, mode: 'row' })
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          setActive({ tableId: table.id, r, c: 0, mode: 'row' })
+                          setHeaderMenu({
+                            kind: 'row',
+                            tableId: table.id,
+                            index: r,
+                            x: e.clientX,
+                            y: e.clientY,
+                          })
+                        }}
                       >
                         {table.originRow + r + 1}
                       </div>
@@ -931,11 +1205,16 @@ export function NumbersCanvas({
                     <div key={r} className="numbers-grid-row" role="row">
                       {Array.from({ length: table.cols }, (_, c) => {
                         const cell = grid[r]?.[c] ?? { value: '', formula: '' }
-                        const isSelected = isTableActive && active?.r === r && active?.c === c
+                        const isCellSelected =
+                          isTableActive && active?.mode === 'cell' && active.r === r && active.c === c
+                        const isBandSelected =
+                          isTableActive &&
+                          ((active?.mode === 'row' && active.r === r) ||
+                            (active?.mode === 'col' && active.c === c))
                         const isEditingCell =
                           editing?.tableId === table.id && editing.r === r && editing.c === c
-                        const isHeaderRow = r === 0
-                        const isHeaderCol = c === 0 && r > 0
+                        const isHeaderRow = r === 0 && table.rows > 1
+                        const isHeaderCol = c === 0 && r > 0 && table.cols > 1
 
                         return (
                           <div
@@ -945,12 +1224,15 @@ export function NumbersCanvas({
                               'numbers-cell',
                               isHeaderRow ? 'is-header-row' : '',
                               isHeaderCol ? 'is-header-col' : '',
-                              isSelected ? 'is-selected' : '',
+                              isCellSelected ? 'is-selected' : '',
+                              isBandSelected ? 'is-band-selected' : '',
                             ]
                               .filter(Boolean)
                               .join(' ')}
                             style={{ width: CELL_W, height: CELL_H }}
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setHeaderMenu(null)
                               if (
                                 editing &&
                                 (editing.tableId !== table.id ||
@@ -959,9 +1241,11 @@ export function NumbersCanvas({
                               ) {
                                 commitEdit(editing, draft)
                               }
-                              setActive({ tableId: table.id, r, c })
+                              setActive({ tableId: table.id, r, c, mode: 'cell' })
                             }}
-                            onDoubleClick={() => startEditing({ tableId: table.id, r, c })}
+                            onDoubleClick={() =>
+                              startEditing({ tableId: table.id, r, c, mode: 'cell' })
+                            }
                           >
                             {isEditingCell ? (
                               <input
@@ -1021,6 +1305,69 @@ export function NumbersCanvas({
             </div>
           )
         })}
+
+        {/* Context menu for inserting/deleting rows or columns in the middle of a table */}
+        {headerMenu && (
+          <div
+            className="numbers-context-menu"
+            style={{ left: headerMenu.x, top: headerMenu.y }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            {headerMenu.kind === 'row' ? (
+              <>
+                <button
+                  type="button"
+                  className="numbers-context-item"
+                  onClick={() => handleInsertRowAt(headerMenu.tableId, headerMenu.index)}
+                >
+                  Inserir linha acima
+                </button>
+                <button
+                  type="button"
+                  className="numbers-context-item"
+                  onClick={() => handleInsertRowAt(headerMenu.tableId, headerMenu.index + 1)}
+                >
+                  Inserir linha abaixo
+                </button>
+                {(tables.find((t) => t.id === headerMenu.tableId)?.rows ?? 1) > 1 && (
+                  <button
+                    type="button"
+                    className="numbers-context-item is-danger"
+                    onClick={() => handleDeleteRowAt(headerMenu.tableId, headerMenu.index)}
+                  >
+                    Excluir linha
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="numbers-context-item"
+                  onClick={() => handleInsertColAt(headerMenu.tableId, headerMenu.index)}
+                >
+                  Inserir coluna antes
+                </button>
+                <button
+                  type="button"
+                  className="numbers-context-item"
+                  onClick={() => handleInsertColAt(headerMenu.tableId, headerMenu.index + 1)}
+                >
+                  Inserir coluna depois
+                </button>
+                {(tables.find((t) => t.id === headerMenu.tableId)?.cols ?? 1) > 1 && (
+                  <button
+                    type="button"
+                    className="numbers-context-item is-danger"
+                    onClick={() => handleDeleteColAt(headerMenu.tableId, headerMenu.index)}
+                  >
+                    Excluir coluna
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

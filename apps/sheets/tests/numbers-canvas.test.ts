@@ -14,8 +14,9 @@ describe('NumbersCanvas helpers', () => {
     expect(columnIndexToLetters(26)).toBe('AA')
   })
 
-  it('clamps table dimensions within safe bounds', () => {
-    expect(clampTableDimensions(0, 1)).toEqual({ rows: 2, cols: 2 })
+  it('clamps table dimensions within safe bounds (min 1x1 cell)', () => {
+    expect(clampTableDimensions(0, 0)).toEqual({ rows: 1, cols: 1 })
+    expect(clampTableDimensions(1, 1)).toEqual({ rows: 1, cols: 1 })
     expect(clampTableDimensions(100, 40)).toEqual({ rows: 60, cols: 26 })
     expect(clampTableDimensions(10, 4)).toEqual({ rows: 10, cols: 4 })
   })

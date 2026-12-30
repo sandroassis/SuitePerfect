@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import { installCliLink } from '@genoffice/cli/install'
 import { writeAppSetting } from './app-settings'
@@ -38,8 +38,19 @@ export function installCliLinkBestEffort(settingsPath: string): void {
     const version = app.getVersion()
     const launcher = join(dir, 'genoffice')
     const outcome = installCliLink({ launcher })
+    // Also expose `suiteperfect` right next to the installed CLI symlink
+    if (outcome.location) {
+      try {
+        const spLink = join(dirname(outcome.location), 'suiteperfect')
+        try {
+          lstatSync(spLink)
+          unlinkSync(spLink)
+        } catch {}
+        symlinkSync(launcher, spLink)
+      } catch {}
+    }
     console.log(
-      `[genoffice] cli link: ${outcome.status}${outcome.location ? ` (${outcome.location})` : ''}` +
+      `[suiteperfect] cli link: ${outcome.status}${outcome.location ? ` (${outcome.location})` : ''}` +
         (outcome.pathHint ? `; not on PATH, add it with: ${outcome.pathHint}` : ''),
     )
     const record: CliLinkRecord = { version, status: outcome.status }

@@ -27,6 +27,26 @@ describe('PT-BR quick templates', () => {
     expect(stylesXml).toContain('R$ ')
   })
 
+  it('generates valid .spslide OOXML presentation with 3 slides', async () => {
+    const out = await generatePtBrTemplate('apresentacao')
+    expect(out.fileName).toBe('Apresentacao Executiva.spslide')
+    const zip = await JSZip.loadAsync(out.bytes)
+    const s1 = await zip.file('ppt/slides/slide1.xml')?.async('string')
+    const s2 = await zip.file('ppt/slides/slide2.xml')?.async('string')
+    const s3 = await zip.file('ppt/slides/slide3.xml')?.async('string')
+    expect(s1).toContain('Apresentação Executiva')
+    expect(s2).toContain('Principais Resultados')
+    expect(s3).toContain('Próximos Passos')
+  })
+
+  it('generates non-empty .sphtml web report template', async () => {
+    const out = await generatePtBrTemplate('relatorio-web')
+    expect(out.fileName).toBe('Relatorio Web.sphtml')
+    const html = out.bytes.toString('utf8')
+    expect(html).toContain('Relatório Executivo')
+    expect(html).toContain('SuitePerfect')
+  })
+
   it('generates non-empty .spmd markdown template', async () => {
     const out = await generatePtBrTemplate('ata-reuniao')
     expect(out.fileName).toBe('Ata de Reuniao.spmd')

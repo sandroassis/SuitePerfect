@@ -701,26 +701,322 @@ export function checkUpdatesMenuItem(labels: AppMenuLabels): MenuItemConstructor
   }
 }
 
-/** Help > About: a native dialog with the app version — every window's menu
- * gets one, so users can report the exact build they run. */
+let aboutWindow: import('electron').BrowserWindow | null = null
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+async function openAboutWindow(labels: AppMenuLabels): Promise<void> {
+  const { app, BrowserWindow, clipboard, shell } = await import('electron')
+  if (aboutWindow && !aboutWindow.isDestroyed()) {
+    aboutWindow.focus()
+    return
+  }
+
+  const version = app.getVersion()
+  const electronVer = process.versions.electron ?? ''
+  const chromeVer = process.versions.chrome ?? ''
+  const nodeVer = process.versions.node ?? ''
+  const platformInfo = `${process.platform} (${process.arch})`
+  const canCheck = updateCheckInvoker !== null
+  const diagText = [
+    `SuitePerfect ${version}`,
+    `Electron ${electronVer} · Chromium ${chromeVer} · Node ${nodeVer}`,
+    `Sistema: ${platformInfo}`,
+    `Repositório: https://github.com/sandroassis/SuitePerfect`,
+  ].join('\n')
+
+  const isPt = labels.about.toLowerCase().startsWith('sobre')
+  const tagline = isPt
+    ? 'Suíte Office Desktop com IA integrada, formatos nativos .sp* e fórmulas em Português do Brasil.'
+    : 'Desktop Office Suite with integrated AI, native .sp* formats and PT-BR formulas.'
+  const btnCopyLabel = isPt ? 'Copiar diagnóstico' : labels.copy
+  const btnCopiedLabel = isPt ? 'Copiado!' : 'Copied!'
+  const btnCloseLabel = isPt ? 'Fechar' : 'Close'
+  const btnGithubLabel = 'GitHub'
+  const modules: readonly (readonly [string, string])[] = isPt
+    ? [
+        ['Documentos', '.spdoc'],
+        ['Planilhas', '.spsheet'],
+        ['Apresentações', '.spslide'],
+        ['PDF', '.sppdf'],
+        ['Markdown', '.spmd'],
+        ['HTML', '.sphtml'],
+        ['Quadro Branco', '.spboard'],
+      ]
+    : [
+        ['Docs', '.spdoc'],
+        ['Sheets', '.spsheet'],
+        ['Slides', '.spslide'],
+        ['PDF', '.sppdf'],
+        ['Markdown', '.spmd'],
+        ['HTML', '.sphtml'],
+        ['Whiteboard', '.spboard'],
+      ]
+
+  const modulePills = modules
+    .map(
+      ([name, ext]) =>
+        `<span class="pill"><strong>${escapeHtml(name)}</strong> <code>${escapeHtml(ext)}</code></span>`,
+    )
+    .join('')
+
+  const html = `<!doctype html>
+<html lang="${isPt ? 'pt-BR' : 'en'}">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
+<title>${escapeHtml(labels.about)}</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #f8fafc;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #4338ca;
+    --accent-soft: #eef2ff;
+    --btn-bg: #f1f5f9;
+    --btn-hover: #e2e8f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161b;
+      --surface: #1c1f26;
+      --border: #2c313c;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #818cf8;
+      --accent-soft: rgba(99, 102, 241, 0.16);
+      --btn-bg: #232730;
+      --btn-hover: #2e3340;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 26px 22px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .logo {
+    width: 60px;
+    height: 60px;
+    flex-shrink: 0;
+    border-radius: 14px;
+    box-shadow: 0 6px 18px rgba(67, 56, 202, 0.25);
+  }
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .tagline {
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .section {
+    margin-top: 18px;
+    padding: 13px 14px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .section-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin: 0 0 9px;
+  }
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pill {
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .pill code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    user-select: text;
+  }
+  .meta strong { color: var(--text); font-weight: 600; }
+  .footer {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .btn-group {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  button {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--btn-bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 7px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.12s ease;
+  }
+  button:hover { background: var(--btn-hover); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  .license {
+    margin-top: 12px;
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <svg class="logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="64" height="64" rx="14" fill="#4338CA"/>
+      <path d="M32 14L48 23L32 32L16 23L32 14Z" fill="#E0E7FF"/>
+      <path d="M16 32L32 41L48 32" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M16 41L32 50L48 41" stroke="#A5B4FC" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <div class="title-row">
+        <h1>SuitePerfect</h1>
+        <span class="badge">${escapeHtml(labels.version)} ${escapeHtml(version)}</span>
+      </div>
+      <p class="tagline">${escapeHtml(tagline)}</p>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">${isPt ? 'Módulos & Formatos Nativos' : 'Modules & Native Formats'}</div>
+    <div class="pills">${modulePills}</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">${isPt ? 'Ambiente' : 'Environment'}</div>
+    <div class="meta">
+      <div><strong>Electron:</strong> ${escapeHtml(electronVer)}</div>
+      <div><strong>Chromium:</strong> ${escapeHtml(chromeVer)}</div>
+      <div><strong>Node.js:</strong> ${escapeHtml(nodeVer)}</div>
+      <div><strong>${isPt ? 'Sistema' : 'Platform'}:</strong> ${escapeHtml(platformInfo)}</div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="btn-group">
+      ${canCheck ? `<button class="primary" onclick="location.href='suiteperfect-about://check-updates'">${escapeHtml(labels.checkUpdates)}</button>` : ''}
+      <button id="copyBtn" onclick="location.href='suiteperfect-about://copy';this.textContent='${escapeHtml(btnCopiedLabel)}';setTimeout(()=>this.textContent='${escapeHtml(btnCopyLabel)}',1500)">${escapeHtml(btnCopyLabel)}</button>
+      <button onclick="location.href='suiteperfect-about://github'">${btnGithubLabel}</button>
+    </div>
+    <button onclick="location.href='suiteperfect-about://close'">${escapeHtml(btnCloseLabel)}</button>
+  </div>
+
+  <div class="license">GPL-3.0 · github.com/sandroassis/SuitePerfect</div>
+  <script>
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') location.href = 'suiteperfect-about://close';
+    });
+  </script>
+</body>
+</html>`
+
+  const win = new BrowserWindow({
+    width: 480,
+    height: 410,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    title: labels.about,
+    show: false,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  })
+  aboutWindow = win
+  win.setMenuBarVisibility(false)
+  win.once('ready-to-show', () => win.show())
+  win.once('closed', () => {
+    if (aboutWindow === win) aboutWindow = null
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('suiteperfect-about://')) return
+    event.preventDefault()
+    const action = url.slice('suiteperfect-about://'.length)
+    if (action === 'copy') clipboard.writeText(diagText)
+    else if (action === 'check-updates') updateCheckInvoker?.()
+    else if (action === 'github') void shell.openExternal('https://github.com/sandroassis/SuitePerfect')
+    else if (action === 'close') win.close()
+  })
+  await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+}
+
+/** Help > About: rich SuitePerfect About window with version, modules,
+ * environment info, copy diagnostics, GitHub link, and update check. */
 export function aboutMenuItem(labels: AppMenuLabels): MenuItemConstructorOptions {
   return {
     label: labels.about,
-    click: async () => {
-      const { app, dialog, clipboard } = await import('electron')
-      const version = app.getVersion()
-      const canCheck = updateCheckInvoker !== null
-      const { response } = await dialog.showMessageBox({
-        type: 'info',
-        title: 'SuitePerfect',
-        message: 'SuitePerfect',
-        detail: `${labels.version} ${version}`,
-        buttons: ['OK', labels.copy, ...(canCheck ? [labels.checkUpdates] : [])],
-        defaultId: 0,
-        cancelId: 0,
-      })
-      if (response === 1) clipboard.writeText(`SuitePerfect ${version}`)
-      if (response === 2) updateCheckInvoker?.()
+    click: () => {
+      void openAboutWindow(labels)
     },
   }
 }
@@ -767,7 +1063,7 @@ export function appMenuTemplate(
     // Electron rejects a menu item that has neither label, role nor type
     label: appLabel,
     submenu: [
-      { role: 'about', label: labels.about },
+      aboutMenuItem(labels),
       ...extra,
       { type: 'separator' },
       { role: 'services' },

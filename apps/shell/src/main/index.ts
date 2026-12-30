@@ -3056,8 +3056,8 @@ const tMain = createI18n({
     menuFile: 'Arquivo',
     menuSectionNew: 'Novo',
     menuOpenInNewWindow: 'Abrir em nova janela',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Documentos',
+    menuNewSheet: 'Planilhas',
     untitledSheet: 'Planilha sem título',
     untitledDoc: 'Documento sem título',
     untitledDeck: 'Apresentação sem título',
@@ -3065,10 +3065,10 @@ const tMain = createI18n({
     untitledHtml: 'HTML sem título',
     untitledWhiteboard: 'Quadro branco sem título',
     untitledPdf: 'PDF sem título',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
-    menuNewPdf: 'AI PDF',
+    menuNewSlide: 'Apresentações',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
+    menuNewPdf: 'PDF',
     menuExportPdf: 'Exportar como PDF…',
     menuExportImages: 'Exportar como imagens…',
     menuExportHtml: 'Exportar como HTML de arquivo único…',
@@ -6017,7 +6017,16 @@ function registerHomeIpc(): void {
     HOME_CHANNELS.newTemplate,
     async (_event, id: SuiteTemplateId, opts?: NewFileOpts) => {
       try {
-        const kind = id === 'fluxo-caixa' ? 'sheet' : id === 'ata-reuniao' ? 'markdown' : 'doc'
+        const kind =
+          id === 'fluxo-caixa'
+            ? 'sheet'
+            : id === 'apresentacao'
+              ? 'slide'
+              : id === 'relatorio-web'
+                ? 'html'
+                : id === 'ata-reuniao'
+                  ? 'markdown'
+                  : 'doc'
         rememberPendingDir(kind, opts)
         const tpl = await generatePtBrTemplate(id)
         const dir = newFileDir(kind)
@@ -7154,7 +7163,7 @@ function registerTabsIpc(): void {
         click: () => newHtmlTab(),
       },
       {
-        label: WHITEBOARD_NAME,
+        label: currentLang().startsWith('pt') ? 'Quadro Branco' : WHITEBOARD_NAME,
         icon: menuIcons().whiteboard,
         click: () => newWhiteboardTab(),
       },
@@ -7213,7 +7222,10 @@ function buildHomeMenu(whiteboard = false): void {
         { label: tm('menuNewSlide'), click: () => newSlideTab() },
         { label: tm('menuNewMarkdown'), click: () => newMarkdownTab() },
         { label: tm('menuNewHtml'), click: () => newHtmlTab() },
-        { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
+        {
+          label: currentLang().startsWith('pt') ? 'Quadro Branco' : WHITEBOARD_NAME,
+          click: () => newWhiteboardTab(),
+        },
         { label: tm('menuNewPdf'), click: () => void newPdfTab() },
         { type: 'separator' },
         {
@@ -8418,6 +8430,16 @@ app.whenReady().then(async () => {
   currentLang()
   // native menus/dialogs/scrollbars follow the persisted theme from first paint
   nativeTheme.themeSource = currentTheme()
+  // Enable PT-BR (+ EN-US fallback) native spellcheck by default across editors
+  try {
+    const available = session.defaultSession.availableSpellCheckerLanguages ?? []
+    const preferred = ['pt-BR', 'pt', 'en-US'].filter((l) => available.includes(l))
+    if (preferred.length > 0) {
+      session.defaultSession.setSpellCheckerLanguages(preferred.slice(0, 2))
+    }
+  } catch {
+    // non-fatal on platforms without system spellcheck dictionaries
+  }
   // stamp the star-prompt install-age clock on the first launch carrying the feature,
   // and detect upgrade launches (version changed since the previous run)
   try {

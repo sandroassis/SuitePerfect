@@ -346,7 +346,10 @@ export interface HomeApi {
   browse(): Promise<void>
   /** open a docs window at its start screen; `dir` = folder the first save should land in */
   newDoc(opts?: NewFileOpts): Promise<void>
-  newTemplate(id: 'proposta' | 'curriculo' | 'fluxo-caixa' | 'ata-reuniao', opts?: NewFileOpts): Promise<void>
+  newTemplate(
+    id: 'proposta' | 'curriculo' | 'fluxo-caixa' | 'apresentacao' | 'relatorio-web' | 'ata-reuniao',
+    opts?: NewFileOpts,
+  ): Promise<void>
   /** open a sheets window */
   newSheet(opts?: NewFileOpts): Promise<void>
   /** open a slides tab at its start screen (open-a-pptx) */

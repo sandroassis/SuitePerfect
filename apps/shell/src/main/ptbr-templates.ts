@@ -1,6 +1,13 @@
 import JSZip from 'jszip'
+import { createBlankPptx } from '@genoffice/pptx-engine'
 
-export type SuiteTemplateId = 'proposta' | 'curriculo' | 'fluxo-caixa' | 'ata-reuniao'
+export type SuiteTemplateId =
+  | 'proposta'
+  | 'curriculo'
+  | 'fluxo-caixa'
+  | 'apresentacao'
+  | 'relatorio-web'
+  | 'ata-reuniao'
 
 export interface SuiteTemplateOutput {
   readonly fileName: string
@@ -245,6 +252,175 @@ async function buildCashflowSpSheet(): Promise<Buffer> {
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
 }
 
+function buildSlideXml(title: string, subtitleOrBullets: readonly string[], isCover = false): string {
+  const titleSize = isCover ? 4000 : 3000
+  const titleY = isCover ? 1900000 : 520000
+  const bodyY = isCover ? 3300000 : 1750000
+  const bodyParas = subtitleOrBullets
+    .map((line) => {
+      const text = isCover ? line : `•  ${line}`
+      const color = isCover ? '475569' : '1E293B'
+      const sz = isCover ? 2000 : 1800
+      return `<a:p><a:pPr marL="0"><a:spcAft><a:spcPts val="1200"/></a:spcAft></a:pPr><a:r><a:rPr lang="pt-BR" sz="${sz}" dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:rPr><a:t>${xmlEscape(text)}</a:t></a:r></a:p>`
+    })
+    .join('')
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="762000" y="${titleY}"/><a:ext cx="10668000" cy="1100000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+        <p:txBody>
+          <a:bodyPr wrap="square"/>
+          <a:lstStyle/>
+          <a:p><a:r><a:rPr lang="pt-BR" sz="${titleSize}" b="1" dirty="0"><a:solidFill><a:srgbClr val="1E3A8A"/></a:solidFill></a:rPr><a:t>${xmlEscape(title)}</a:t></a:r></a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="3" name="Body"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="762000" y="${bodyY}"/><a:ext cx="10668000" cy="4200000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+        <p:txBody>
+          <a:bodyPr wrap="square"/>
+          <a:lstStyle/>
+          ${bodyParas}
+        </p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:sld>`
+}
+
+async function buildExecutiveSpSlide(): Promise<Buffer> {
+  const base = await createBlankPptx()
+  const zip = await JSZip.loadAsync(base)
+  const slideRels = await zip.file('ppt/slides/_rels/slide1.xml.rels')?.async('string')
+  const slides = [
+    buildSlideXml(
+      'Apresentação Executiva',
+      ['Visão Geral, Resultados e Próximos Passos', 'Preparado no SuitePerfect  •  [Mês / Ano]'],
+      true,
+    ),
+    buildSlideXml('1. Principais Resultados', [
+      'Crescimento de receita acima da meta do trimestre',
+      'Redução de custos operacionais com automação de processos',
+      'Aumento na satisfação e retenção de clientes',
+    ]),
+    buildSlideXml('2. Próximos Passos', [
+      'Priorizar entregas estratégicas para os próximos 90 dias',
+      'Alinhar responsáveis e prazos com cada equipe',
+      'Revisar indicadores na próxima reunião mensal',
+    ]),
+  ]
+
+  slides.forEach((xml, idx) => {
+    const num = idx + 1
+    zip.file(`ppt/slides/slide${num}.xml`, xml)
+    if (num > 1 && slideRels) {
+      zip.file(`ppt/slides/_rels/slide${num}.xml.rels`, slideRels)
+    }
+  })
+
+  const ct = await zip.file('[Content_Types].xml')?.async('string')
+  if (ct) {
+    const extraOverrides = slides
+      .slice(1)
+      .map(
+        (_, i) =>
+          `<Override PartName="/ppt/slides/slide${i + 2}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`,
+      )
+      .join('')
+    zip.file('[Content_Types].xml', ct.replace('</Types>', `${extraOverrides}</Types>`))
+  }
+
+  const presRels = await zip.file('ppt/_rels/presentation.xml.rels')?.async('string')
+  if (presRels) {
+    const extraRels = slides
+      .slice(1)
+      .map(
+        (_, i) =>
+          `<Relationship Id="rIdSlide${i + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${i + 2}.xml"/>`,
+      )
+      .join('')
+    zip.file(
+      'ppt/_rels/presentation.xml.rels',
+      presRels.replace('</Relationships>', `${extraRels}</Relationships>`),
+    )
+  }
+
+  const pres = await zip.file('ppt/presentation.xml')?.async('string')
+  if (pres) {
+    const extraIds = slides
+      .slice(1)
+      .map((_, i) => `<p:sldId id="${257 + i}" r:id="rIdSlide${i + 2}"/>`)
+      .join('')
+    zip.file('ppt/presentation.xml', pres.replace('</p:sldIdLst>', `${extraIds}</p:sldIdLst>`))
+  }
+
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+}
+
+function buildWebReportSpHtml(): Buffer {
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Relatório Executivo — SuitePerfect</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; line-height: 1.6; }
+    .container { max-width: 860px; margin: 36px auto; background: #ffffff; padding: 40px; border-radius: 14px; border: 1px solid #e2e8f0; }
+    h1 { margin: 0 0 6px; font-size: 28px; color: #1e3a8a; }
+    .subtitle { margin: 0 0 28px; color: #64748b; font-size: 14px; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 28px; }
+    .kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; }
+    .kpi-label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 24px; font-weight: 700; color: #0f172a; margin-top: 4px; }
+    h2 { font-size: 18px; margin: 28px 0 10px; color: #0f172a; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f1f5f9; font-weight: 600; }
+    .footer { margin-top: 32px; font-size: 12px; color: #64748b; text-align: center; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>Relatório Executivo</h1>
+    <p class="subtitle">Período: [Mês / Ano] • Responsável: [Seu Nome] • Criado no SuitePerfect</p>
+
+    <section class="kpis">
+      <div class="kpi"><div class="kpi-label">Receita</div><div class="kpi-value">R$ 48.500</div></div>
+      <div class="kpi"><div class="kpi-label">Projetos Entregues</div><div class="kpi-value">12</div></div>
+      <div class="kpi"><div class="kpi-label">Satisfação</div><div class="kpi-value">98%</div></div>
+    </section>
+
+    <h2>Resumo do Período</h2>
+    <p>Descreva aqui os principais destaques, conquistas e pontos de atenção do período analisado.</p>
+
+    <h2>Entregas e Status</h2>
+    <table>
+      <thead>
+        <tr><th>Iniciativa</th><th>Responsável</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Implantação do novo fluxo</td><td>Equipe A</td><td>Concluído</td></tr>
+        <tr><td>Otimização de custos</td><td>Equipe B</td><td>Em andamento</td></tr>
+        <tr><td>Planejamento do próximo ciclo</td><td>Gestão</td><td>Previsto</td></tr>
+      </tbody>
+    </table>
+
+    <div class="footer">Documento HTML gerado com SuitePerfect (.sphtml)</div>
+  </main>
+</body>
+</html>
+`
+  return Buffer.from(html, 'utf8')
+}
+
 export async function generatePtBrTemplate(id: SuiteTemplateId): Promise<SuiteTemplateOutput> {
   if (id === 'proposta') {
     const bytes = await buildSpDoc([
@@ -293,6 +469,15 @@ export async function generatePtBrTemplate(id: SuiteTemplateId): Promise<SuiteTe
   if (id === 'fluxo-caixa') {
     const bytes = await buildCashflowSpSheet()
     return { fileName: 'Fluxo de Caixa Mensal.spsheet', bytes }
+  }
+
+  if (id === 'apresentacao') {
+    const bytes = await buildExecutiveSpSlide()
+    return { fileName: 'Apresentacao Executiva.spslide', bytes }
+  }
+
+  if (id === 'relatorio-web') {
+    return { fileName: 'Relatorio Web.sphtml', bytes: buildWebReportSpHtml() }
   }
 
   // ata-reuniao (.spmd)

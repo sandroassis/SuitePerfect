@@ -414,6 +414,7 @@ import { installVeryHiddenSheetGuard } from './very-hidden-sheets'
 import { axisFileSize, EXCEL_MAX_COL_WIDTH_CHARS, installAxisSizeLimit } from './axis-size-limit'
 import { installFormulaBarAutosize } from './formula-bar-autosize'
 import { installFormulaBarSurface } from './formula-bar-surface'
+import { installPtBrFormulaAutocomplete } from './ptbr-formula-autocomplete'
 import {
   createFunctionArgumentsHost,
   installFxButtonHook,
@@ -2833,6 +2834,7 @@ export function App({
     // The fx bar grows to fit a wrapped formula instead of clipping it.
     const formulaBarAutosizeDisposable = installFormulaBarAutosize(runtime)
     const formulaBarSurfaceDisposable = installFormulaBarSurface(runtime)
+    const ptBrAutocompleteDisposable = installPtBrFormulaAutocomplete(runtime)
     const fxButtonDisposable = installFxButtonHook(runtime)
     // The picking side of the cross-workbook range picker (genoffice#2109): another
     // tab's dialog can arm a pick against this workbook's grid.
@@ -4694,6 +4696,7 @@ export function App({
       graphemeDeleteDisposable.dispose()
       formulaBarAutosizeDisposable.dispose()
       formulaBarSurfaceDisposable.dispose()
+      ptBrAutocompleteDisposable.dispose()
       fxButtonDisposable.dispose()
       pickRelayDisposable.dispose()
       cachedValueDisposable.dispose()

@@ -35,8 +35,8 @@ Todos os instaladores oficiais são compilados automaticamente e publicados na p
 
 | Sistema Operacional | Arquitetura / Empacotamento | Instalador | Link de Download |
 | :--- | :--- | :--- | :--- |
-| **macOS** | Apple Silicon (`arm64` — M1/M2/M3/M4) | Instalador `.dmg` | [Baixar para macOS (.dmg)](https://github.com/sandroassis/SuitePerfect/releases/latest/download/SuitePerfect-0.16.0-arm64.dmg) |
-| **macOS** | Apple Silicon (`arm64`) | Arquivo compactado `.zip` | [Baixar para macOS (.zip)](https://github.com/sandroassis/SuitePerfect/releases/latest/download/SuitePerfect-0.16.0-arm64-mac.zip) |
+| **macOS** | Apple Silicon (`arm64` — M1/M2/M3/M4) | Instalador `.dmg` | [Baixar para macOS (.dmg)](https://github.com/sandroassis/SuitePerfect/releases/latest/download/SuitePerfect-0.17.0-arm64.dmg) |
+| **macOS** | Apple Silicon (`arm64`) | Arquivo compactado `.zip` | [Baixar para macOS (.zip)](https://github.com/sandroassis/SuitePerfect/releases/latest/download/SuitePerfect-0.17.0-arm64-mac.zip) |
 | **Windows** | Windows 10 / 11 (`x64`) | Instalador `.exe` (NSIS) | [Baixar para Windows (.exe)](https://github.com/sandroassis/SuitePerfect/releases/latest) |
 | **Linux (Flatpak)** | Todas as distros (`x86_64`) | Pacote `.flatpak` | [Baixar para Linux (Flatpak)](https://github.com/sandroassis/SuitePerfect/releases/latest) |
 | **Linux (AppImage / .deb)** | Ubuntu, Debian e derivados (`x86_64`) | `.AppImage` / `.deb` | [Baixar para Linux (.AppImage / .deb)](https://github.com/sandroassis/SuitePerfect/releases/latest) |
@@ -159,9 +159,9 @@ NODE_OPTIONS=--max-old-space-size=4096 npm run dist:win
 O workflow [.github/workflows/release-suiteperfect.yml](.github/workflows/release-suiteperfect.yml) compila e publica automaticamente os instaladores de **macOS**, **Windows** e **Linux (Flatpak/AppImage/.deb)** no GitHub Releases sempre que uma tag `v*` é enviada:
 
 ```bash
-# Atualize a versão em apps/shell/package.json (ex.: 0.16.0), faça commit e execute:
-git tag v0.16.0
-git push origin v0.16.0
+# Atualize a versão em apps/shell/package.json (ex.: 0.17.0), faça commit e execute:
+git tag v0.17.0
+git push origin v0.17.0
 ```
 
 ---

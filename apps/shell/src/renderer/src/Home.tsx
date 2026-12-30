@@ -2290,7 +2290,7 @@ export function Home() {
 
   function renderQuickCards() {
     const quickTemplates: readonly {
-      id: 'proposta' | 'curriculo' | 'fluxo-caixa' | 'ata-reuniao'
+      id: 'proposta' | 'curriculo' | 'fluxo-caixa' | 'apresentacao' | 'relatorio-web' | 'ata-reuniao'
       ext: string
       title: string
       subtitle: string
@@ -2298,6 +2298,8 @@ export function Home() {
       { id: 'proposta', ext: 'spdoc', title: 'Proposta Comercial', subtitle: '.spdoc' },
       { id: 'curriculo', ext: 'spdoc', title: 'Currículo Profissional', subtitle: '.spdoc' },
       { id: 'fluxo-caixa', ext: 'spsheet', title: 'Fluxo de Caixa Mensal', subtitle: '.spsheet · PT-BR' },
+      { id: 'apresentacao', ext: 'spslide', title: 'Apresentação Executiva', subtitle: '.spslide' },
+      { id: 'relatorio-web', ext: 'sphtml', title: 'Relatório Web', subtitle: '.sphtml' },
       { id: 'ata-reuniao', ext: 'spmd', title: 'Ata de Reunião', subtitle: '.spmd' },
     ]
     return (

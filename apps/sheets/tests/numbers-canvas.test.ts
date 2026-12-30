@@ -3,6 +3,7 @@ import {
   clampTableDimensions,
   columnIndexToLetters,
   nextTableOriginRow,
+  normalizeSelectionBounds,
   type NumbersTableModel,
 } from '../src/renderer/NumbersCanvas'
 
@@ -28,5 +29,36 @@ describe('NumbersCanvas helpers', () => {
     ]
     expect(nextTableOriginRow([])).toBe(0)
     expect(nextTableOriginRow(tables)).toBe(20)
+  })
+
+  it('normalizes multi-cell range, row, and column selections', () => {
+    const tbl: NumbersTableModel = {
+      id: 't1',
+      title: 'Tabela 1',
+      x: 48,
+      y: 36,
+      originRow: 0,
+      originCol: 0,
+      rows: 8,
+      cols: 5,
+    }
+    expect(
+      normalizeSelectionBounds(
+        { tableId: 't1', anchorR: 4, anchorC: 3, focusR: 1, focusC: 1, mode: 'range' },
+        tbl,
+      ),
+    ).toEqual({ minR: 1, maxR: 4, minC: 1, maxC: 3 })
+    expect(
+      normalizeSelectionBounds(
+        { tableId: 't1', anchorR: 2, anchorC: 0, focusR: 5, focusC: 0, mode: 'row' },
+        tbl,
+      ),
+    ).toEqual({ minR: 2, maxR: 5, minC: 0, maxC: 4 })
+    expect(
+      normalizeSelectionBounds(
+        { tableId: 't1', anchorR: 0, anchorC: 3, focusR: 0, focusC: 1, mode: 'col' },
+        tbl,
+      ),
+    ).toEqual({ minR: 0, maxR: 7, minC: 1, maxC: 3 })
   })
 })

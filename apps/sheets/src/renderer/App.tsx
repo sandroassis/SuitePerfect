@@ -7213,16 +7213,18 @@ export function App({
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
               const ptBr = isPtBrFormulaMode()
               const matrix: NumbersCellData[][] = []
-              const rawValues = sheet
-                ? (sheet.getRange(startRow, startCol, rows, cols).getValues() as unknown[][])
-                : null
-              const rawFormulas = sheet
-                ? (sheet.getRange(startRow, startCol, rows, cols).getFormulas() as unknown[][])
-                : null
+              const blockRange = sheet ? sheet.getRange(startRow, startCol, rows, cols) : null
+              const rawValues = blockRange ? (blockRange.getValues() as unknown[][]) : null
+              const rawFormulas = blockRange ? (blockRange.getFormulas() as unknown[][]) : null
+              const rawDisplay =
+                blockRange && typeof (blockRange as { getDisplayValues?: () => unknown[][] }).getDisplayValues === 'function'
+                  ? (blockRange as { getDisplayValues: () => unknown[][] }).getDisplayValues()
+                  : null
               for (let r = 0; r < rows; r++) {
                 const rowArr: NumbersCellData[] = []
                 for (let c = 0; c < cols; c++) {
-                  const v = rawValues?.[r]?.[c]
+                  const disp = rawDisplay?.[r]?.[c]
+                  const v = disp !== undefined && disp !== null && disp !== '' ? disp : rawValues?.[r]?.[c]
                   const f = rawFormulas?.[r]?.[c]
                   const formulaStr =
                     typeof f === 'string' && f.startsWith('=')
@@ -7231,11 +7233,75 @@ export function App({
                         : f
                       : ''
                   const valueStr = v === null || v === undefined ? '' : String(v)
-                  rowArr.push({ value: valueStr, formula: formulaStr })
+                  const st = sheet?.getRange(startRow + r, startCol + c, 1, 1).getCellStyleData()
+                  const style = st
+                    ? {
+                        ...(st.bl === 1 ? { bold: true } : {}),
+                        ...(st.it === 1 ? { italic: true } : {}),
+                        ...(st.ul?.s === 1 ? { underline: true } : {}),
+                        ...(st.st?.s === 1 ? { strikethrough: true } : {}),
+                        ...(st.cl?.rgb ? { color: st.cl.rgb } : {}),
+                        ...(st.bg?.rgb ? { bg: st.bg.rgb } : {}),
+                        ...(st.ht === 2
+                          ? { align: 'center' as const }
+                          : st.ht === 3
+                            ? { align: 'right' as const }
+                            : st.ht === 1
+                              ? { align: 'left' as const }
+                              : {}),
+                        ...(typeof st.fs === 'number' && st.fs > 0 ? { fontSize: st.fs } : {}),
+                      }
+                    : undefined
+                  rowArr.push({ value: valueStr, formula: formulaStr, ...(style ? { style } : {}) })
                 }
                 matrix.push(rowArr)
               }
               return matrix
+            },
+            syncSelection(startRow, startCol, numRows, numCols) {
+              const wb = univerRef.current?.univerAPI.getActiveWorkbook()
+              const sheet = wb?.getActiveSheet()
+              if (!wb || !sheet) return
+              try {
+                wb.setActiveRange(sheet.getRange(startRow, startCol, numRows, numCols))
+              } catch {
+                // non-fatal if workbook is still initializing
+              }
+            },
+            setColumnWidth(col, widthPx) {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (!sheet) return
+              try {
+                sheet.setColumnWidths(col, 1, Math.round(widthPx))
+              } catch {
+                // ignore if sheet is read-only
+              }
+            },
+            setRowHeight(row, heightPx) {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (!sheet) return
+              try {
+                sheet.setRowHeightsForced(row, 1, Math.round(heightPx))
+              } catch {
+                // ignore if sheet is read-only
+              }
+            },
+            subscribeChanges(listener) {
+              const api = univerRef.current?.univerAPI
+              if (!api || typeof api.onCommandExecuted !== 'function') return () => {}
+              let timer: number | null = null
+              const sub = api.onCommandExecuted((cmd) => {
+                if (cmd?.id?.includes('set-selections')) return
+                if (timer !== null) window.clearTimeout(timer)
+                timer = window.setTimeout(() => {
+                  timer = null
+                  listener()
+                }, 40)
+              })
+              return () => {
+                if (timer !== null) window.clearTimeout(timer)
+                sub.dispose()
+              }
             },
             writeCell(row, col, rawInput) {
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()

@@ -415,6 +415,8 @@ import { axisFileSize, EXCEL_MAX_COL_WIDTH_CHARS, installAxisSizeLimit } from '.
 import { installFormulaBarAutosize } from './formula-bar-autosize'
 import { installFormulaBarSurface } from './formula-bar-surface'
 import { installPtBrFormulaAutocomplete } from './ptbr-formula-autocomplete'
+import { formulaFromPtBr, formulaToPtBr, isPtBrFormulaMode } from './ptbr-formulas'
+import type { NumbersCellData, NumbersSheetBridge } from './NumbersCanvas'
 import {
   createFunctionArgumentsHost,
   installFxButtonHook,
@@ -7205,6 +7207,89 @@ export function App({
       )}
       <ExcelShell
         openingWorkbook={openingWorkbook}
+        numbersBridge={useMemo<NumbersSheetBridge>(
+          () => ({
+            readBlock(startRow, startCol, rows, cols) {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              const ptBr = isPtBrFormulaMode()
+              const matrix: NumbersCellData[][] = []
+              const rawValues = sheet
+                ? (sheet.getRange(startRow, startCol, rows, cols).getValues() as unknown[][])
+                : null
+              const rawFormulas = sheet
+                ? (sheet.getRange(startRow, startCol, rows, cols).getFormulas() as unknown[][])
+                : null
+              for (let r = 0; r < rows; r++) {
+                const rowArr: NumbersCellData[] = []
+                for (let c = 0; c < cols; c++) {
+                  const v = rawValues?.[r]?.[c]
+                  const f = rawFormulas?.[r]?.[c]
+                  const formulaStr =
+                    typeof f === 'string' && f.startsWith('=')
+                      ? ptBr
+                        ? formulaToPtBr(f)
+                        : f
+                      : ''
+                  const valueStr = v === null || v === undefined ? '' : String(v)
+                  rowArr.push({ value: valueStr, formula: formulaStr })
+                }
+                matrix.push(rowArr)
+              }
+              return matrix
+            },
+            writeCell(row, col, rawInput) {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (!sheet) return
+              const trimmed = rawInput.trim()
+              const range = sheet.getRange(row, col, 1, 1)
+              if (trimmed === '') {
+                range.setValue('')
+                return
+              }
+              if (trimmed.startsWith('=')) {
+                const canonical = isPtBrFormulaMode() ? formulaFromPtBr(trimmed) : trimmed
+                range.setValue(canonical)
+                return
+              }
+              const num = Number(trimmed.replace(',', '.'))
+              if (/^-?\d+([.,]\d+)?$/.test(trimmed) && Number.isFinite(num)) {
+                range.setValue(num)
+              } else {
+                range.setValue(rawInput)
+              }
+            },
+            detectUsedBounds() {
+              const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (!sheet) return null
+              const scanRows = 40
+              const scanCols = 16
+              const values = sheet.getRange(0, 0, scanRows, scanCols).getValues() as unknown[][]
+              let maxR = -1
+              let maxC = -1
+              for (let r = 0; r < values.length; r++) {
+                const row = values[r]
+                if (!row) continue
+                for (let c = 0; c < row.length; c++) {
+                  const cell = row[c]
+                  if (cell !== null && cell !== undefined && String(cell).trim() !== '') {
+                    if (r > maxR) maxR = r
+                    if (c > maxC) maxC = c
+                  }
+                }
+              }
+              if (maxR < 0 || maxC < 0) return null
+              return { rows: maxR + 1, cols: maxC + 1 }
+            },
+            getSheetKey() {
+              const wb = univerRef.current?.univerAPI.getActiveWorkbook()
+              const sh = wb?.getActiveSheet()
+              const wbId = lazyWorkbookRef.current?.file.path ?? wb?.getId() ?? 'default'
+              const shId = sh?.getSheetId() ?? 'sheet1'
+              return `${wbId}::${shId}`
+            },
+          }),
+          [],
+        )}
         prompt={prompt}
         preview={preview}
         sheetHasContent={sheetHasContent}

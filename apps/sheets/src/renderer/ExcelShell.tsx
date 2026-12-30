@@ -38,6 +38,7 @@ import {
   onPtBrFormulaModeChange,
   setPtBrFormulaMode,
 } from './ptbr-formulas'
+import { NumbersCanvas, type NumbersSheetBridge } from './NumbersCanvas'
 import type { SheetProtectionAllow } from '@genoffice/xlsx-gateway/gateway/xlsx-protection'
 import { GoToDialog } from './GoToDialog'
 import { QueriesDialog } from './QueriesDialog'
@@ -591,6 +592,7 @@ interface ExcelShellProps {
   readonly onFillSeries: (options: FillSeriesOptions) => string | null
   /// Series dialog defaults (selection shape, workbook date system).
   readonly onGetFillSeriesContext: () => FillSeriesContext
+  readonly numbersBridge?: NumbersSheetBridge | undefined
 }
 
 export interface PageLayoutEcho {
@@ -756,9 +758,11 @@ export function ExcelShell({
   onGetDataTableRange,
   onFillSeries,
   onGetFillSeriesContext,
+  numbersBridge,
 }: ExcelShellProps): React.JSX.Element {
   const { t } = useI18n()
   const ptBrFormulas = useSyncExternalStore(onPtBrFormulaModeChange, isPtBrFormulaMode)
+  const [numbersMode, setNumbersMode] = useState(false)
   const [activeTab, setActiveTab] = useState<RibbonTab>('Home')
   const collapse = useRibbonCollapse('ai-sheets-ribbon-collapsed', {
     collapse: t('appRibbonCollapse'),
@@ -1298,6 +1302,13 @@ export function ExcelShell({
         <div className="sheet-main">
           <section className="workbook-area">
             <div id="univer-container" className="spreadsheet" />
+            {numbersMode && numbersBridge && (
+              <NumbersCanvas
+                bridge={numbersBridge}
+                ptBrFormulas={ptBrFormulas}
+                onExitNumbersMode={() => setNumbersMode(false)}
+              />
+            )}
             {pageLayoutView && (
               <PageLayoutView
                 result={pageLayoutResult}
@@ -1367,6 +1378,19 @@ export function ExcelShell({
               >
                 {ptBrFormulas ? 'fx PT-BR' : 'fx EN'}
               </button>
+              {numbersBridge && (
+                <label
+                  className="status-numbers-toggle"
+                  title="Alternar entre Modo Excel (grade completa) e Modo Numbers (tabelas móveis e redimensionáveis)"
+                >
+                  <input
+                    type="checkbox"
+                    checked={numbersMode}
+                    onChange={(e) => setNumbersMode(e.target.checked)}
+                  />
+                  <span>Modo Numbers</span>
+                </label>
+              )}
               <span className="status-msg" role="status" aria-live="polite">
                 {statusMessage}
               </span>

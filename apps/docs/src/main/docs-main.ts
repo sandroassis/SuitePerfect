@@ -8003,7 +8003,7 @@ async function loadDocx(
   wcId: number,
   password?: string,
 ): Promise<OpenDocxResult> {
-  if (typeof filePath !== 'string' || !/\.docx$/i.test(filePath)) return null
+  if (typeof filePath !== 'string' || !/\.(docx|spdoc)$/i.test(filePath)) return null
   if (!existsSync(filePath)) return null
   const size = (await stat(filePath)).size
   const lazy = await openLazyDocx(filePath, wcId)
@@ -9522,7 +9522,7 @@ export function registerDocsIpc(): void {
           const base64 = (await readFile(filePath)).toString('base64')
           return { ok: true, kind, name, base64, mime }
         }
-        if (!/\.docx$/i.test(filePath)) return { ok: false, reason: 'unsupported' }
+        if (!/\.(docx|spdoc)$/i.test(filePath)) return { ok: false, reason: 'unsupported' }
         const bytes = await readFile(filePath)
         if (isEncryptedDocx(bytes)) return { ok: false, reason: 'password' }
         return { ok: true, kind, name, dataUrl: handOffBytes(bytes) }
@@ -9559,7 +9559,7 @@ export function registerDocsIpc(): void {
       const source = webContents.fromId(linkOffer.wcId)
       const path = openDocByWc.get(linkOffer.wcId)
       if (!source || source.isDestroyed() || tornDownWcIds.has(linkOffer.wcId)) return null
-      if (!path || !/\.docx$/i.test(path) || !existsSync(path)) return null
+      if (!path || !/\.(docx|spdoc)$/i.test(path) || !existsSync(path)) return null
       if (!commit) return { path }
       const bookmark = await new Promise<string | null>((resolve) => {
         const timer = setTimeout(() => resolve(null), 5000)
@@ -9600,7 +9600,7 @@ export function registerDocsIpc(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return null
     const filePath = result.filePaths[0]
-    if (!/\.docx$/i.test(filePath)) return null
+    if (!/\.(docx|spdoc)$/i.test(filePath)) return null
     if ((await stat(filePath)).size > MAX_OPEN_BYTES) {
       const mb = MAX_OPEN_BYTES / 1024 / 1024
       await showOpenError(event.sender.id, `${basename(filePath)}: ${tm('errTooLarge', { mb })}`)
@@ -9621,7 +9621,7 @@ export function registerDocsIpc(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return null
     const filePath = result.filePaths[0]
-    if (!/\.do[ct]x$/i.test(filePath)) return null
+    if (!/\.(do[ct]x|spdoc)$/i.test(filePath)) return null
     if ((await stat(filePath)).size > MAX_OPEN_BYTES) {
       const mb = MAX_OPEN_BYTES / 1024 / 1024
       await showOpenError(event.sender.id, `${basename(filePath)}: ${tm('errTooLarge', { mb })}`)
@@ -10241,7 +10241,7 @@ export function registerDocsIpc(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return null
     const filePath = result.filePaths[0]
-    const known = /\.(thmx|docx|dotx)$/i.test(filePath)
+    const known = /\.(thmx|docx|dotx|spdoc)$/i.test(filePath)
     return { name: basename(filePath), xml: known ? await themeXmlOfFile(filePath) : null }
   })
 

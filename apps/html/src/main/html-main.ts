@@ -2115,7 +2115,7 @@ export function startHtmlStandalone(): void {
         sandbox: true,
       },
     })
-    const argPath = process.argv.slice(1).find((a) => /\.html?$/i.test(a) && existsSync(a))
+    const argPath = process.argv.slice(1).find((a) => /\.(html?|sphtml)$/i.test(a) && existsSync(a))
     grantAndTrack(win.webContents, argPath)
     void win.loadURL(rendererUrl(runtime.rendererUrl, 'html'))
   })

@@ -2718,7 +2718,7 @@ export function startPdfStandalone(): void {
         sandbox: true,
       },
     })
-    const argPath = process.argv.slice(1).find((a) => /\.pdf$/i.test(a) && existsSync(a))
+    const argPath = process.argv.slice(1).find((a) => /\.(pdf|sppdf)$/i.test(a) && existsSync(a))
     grantAndTrack(win.webContents, argPath)
     void win.loadURL(rendererUrl(runtime.rendererUrl, 'pdf'))
   })

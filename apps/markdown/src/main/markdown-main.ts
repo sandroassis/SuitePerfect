@@ -1622,7 +1622,7 @@ export function startMarkdownStandalone(): void {
         sandbox: true,
       },
     })
-    const argPath = process.argv.slice(1).find((a) => /\.(md|markdown)$/i.test(a) && existsSync(a))
+    const argPath = process.argv.slice(1).find((a) => /\.(md|markdown|spmd)$/i.test(a) && existsSync(a))
     grantAndTrack(win.webContents, argPath)
     void win.loadURL(rendererUrl(runtime.rendererUrl, 'markdown'))
   })

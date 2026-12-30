@@ -49,6 +49,7 @@ async function buildSpDoc(blocks: readonly DocBlock[]): Promise<Buffer> {
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>`,
   )
   zip.file(
@@ -57,6 +58,33 @@ async function buildSpDoc(blocks: readonly DocBlock[]): Promise<Buffer> {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`,
+  )
+  zip.file(
+    'word/_rels/document.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`,
+  )
+  zip.file(
+    'word/styles.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>
+        <w:sz w:val="22"/>
+        <w:szCs w:val="22"/>
+        <w:lang w:val="pt-BR"/>
+      </w:rPr>
+    </w:rPrDefault>
+  </w:docDefaults>
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+  </w:style>
+</w:styles>`,
   )
   zip.file(
     'word/document.xml',
@@ -79,70 +107,102 @@ async function buildCashflowSpSheet(): Promise<Buffer> {
   // SUM -> =SOMA(...), SUMIF -> =SOMASE(...), IF -> =SE(...)
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <dimension ref="A1:E12"/>
   <cols>
     <col min="1" max="1" width="14" customWidth="1"/>
     <col min="2" max="2" width="22" customWidth="1"/>
     <col min="3" max="3" width="30" customWidth="1"/>
-    <col min="4" max="4" width="14" customWidth="1"/>
-    <col min="5" max="5" width="16" customWidth="1"/>
+    <col min="4" max="4" width="16" customWidth="1"/>
+    <col min="5" max="5" width="18" customWidth="1"/>
   </cols>
   <sheetData>
     <row r="1">
-      <c r="A1" t="inlineStr"><is><t>Fluxo de Caixa Mensal — SuitePerfect</t></is></c>
+      <c r="A1" s="1" t="inlineStr"><is><t>Fluxo de Caixa Mensal — SuitePerfect</t></is></c>
     </row>
     <row r="3">
-      <c r="A3" t="inlineStr"><is><t>Data</t></is></c>
-      <c r="B3" t="inlineStr"><is><t>Categoria</t></is></c>
-      <c r="C3" t="inlineStr"><is><t>Descrição</t></is></c>
-      <c r="D3" t="inlineStr"><is><t>Tipo</t></is></c>
-      <c r="E3" t="inlineStr"><is><t>Valor (R$)</t></is></c>
+      <c r="A3" s="2" t="inlineStr"><is><t>Data</t></is></c>
+      <c r="B3" s="2" t="inlineStr"><is><t>Categoria</t></is></c>
+      <c r="C3" s="2" t="inlineStr"><is><t>Descrição</t></is></c>
+      <c r="D3" s="2" t="inlineStr"><is><t>Tipo</t></is></c>
+      <c r="E3" s="2" t="inlineStr"><is><t>Valor (R$)</t></is></c>
     </row>
     <row r="4">
       <c r="A4" t="inlineStr"><is><t>01/01/2026</t></is></c>
       <c r="B4" t="inlineStr"><is><t>Serviços</t></is></c>
       <c r="C4" t="inlineStr"><is><t>Consultoria Cliente A</t></is></c>
       <c r="D4" t="inlineStr"><is><t>Entrada</t></is></c>
-      <c r="E4"><v>4500</v></c>
+      <c r="E4" s="3"><v>4500</v></c>
     </row>
     <row r="5">
       <c r="A5" t="inlineStr"><is><t>05/01/2026</t></is></c>
       <c r="B5" t="inlineStr"><is><t>Assinaturas</t></is></c>
       <c r="C5" t="inlineStr"><is><t>Infraestrutura e Cloud</t></is></c>
       <c r="D5" t="inlineStr"><is><t>Saída</t></is></c>
-      <c r="E5"><v>650</v></c>
+      <c r="E5" s="3"><v>650</v></c>
     </row>
     <row r="6">
       <c r="A6" t="inlineStr"><is><t>10/01/2026</t></is></c>
       <c r="B6" t="inlineStr"><is><t>Projetos</t></is></c>
       <c r="C6" t="inlineStr"><is><t>Desenvolvimento Web</t></is></c>
       <c r="D6" t="inlineStr"><is><t>Entrada</t></is></c>
-      <c r="E6"><v>3200</v></c>
+      <c r="E6" s="3"><v>3200</v></c>
     </row>
     <row r="7">
       <c r="A7" t="inlineStr"><is><t>15/01/2026</t></is></c>
       <c r="B7" t="inlineStr"><is><t>Operacional</t></is></c>
       <c r="C7" t="inlineStr"><is><t>Internet e Energia</t></is></c>
       <c r="D7" t="inlineStr"><is><t>Saída</t></is></c>
-      <c r="E7"><v>420</v></c>
+      <c r="E7" s="3"><v>420</v></c>
     </row>
     <row r="9">
-      <c r="D9" t="inlineStr"><is><t>Total Entradas</t></is></c>
-      <c r="E9"><f>SUMIF(D4:D7,"Entrada",E4:E7)</f><v>7700</v></c>
+      <c r="D9" s="4" t="inlineStr"><is><t>Total Entradas</t></is></c>
+      <c r="E9" s="5"><f>SUMIF(D4:D7,"Entrada",E4:E7)</f><v>7700</v></c>
     </row>
     <row r="10">
-      <c r="D10" t="inlineStr"><is><t>Total Saídas</t></is></c>
-      <c r="E10"><f>SUMIF(D4:D7,"Saída",E4:E7)</f><v>1070</v></c>
+      <c r="D10" s="4" t="inlineStr"><is><t>Total Saídas</t></is></c>
+      <c r="E10" s="5"><f>SUMIF(D4:D7,"Saída",E4:E7)</f><v>1070</v></c>
     </row>
     <row r="11">
-      <c r="D11" t="inlineStr"><is><t>Saldo Final</t></is></c>
-      <c r="E11"><f>E9-E10</f><v>6630</v></c>
+      <c r="D11" s="4" t="inlineStr"><is><t>Saldo Final</t></is></c>
+      <c r="E11" s="5"><f>E9-E10</f><v>6630</v></c>
     </row>
     <row r="12">
-      <c r="D12" t="inlineStr"><is><t>Situação</t></is></c>
-      <c r="E12" t="str"><f>IF(E11&gt;=0,"Positivo","Atenção")</f><v>Positivo</v></c>
+      <c r="D12" s="4" t="inlineStr"><is><t>Situação</t></is></c>
+      <c r="E12" s="4" t="str"><f>IF(E11&gt;=0,"Positivo","Atenção")</f><v>Positivo</v></c>
     </row>
   </sheetData>
 </worksheet>`
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="1">
+    <numFmt numFmtId="164" formatCode="&quot;R$ &quot;#,##0.00"/>
+  </numFmts>
+  <fonts count="3">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="14"/><color rgb="FF166534"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="3">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
+  </fills>
+  <borders count="1">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="6">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+    <xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+    <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+    <xf numFmtId="164" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/>
+  </cellXfs>
+</styleSheet>`
 
   const zip = new JSZip()
   zip.file(
@@ -152,6 +212,7 @@ async function buildCashflowSpSheet(): Promise<Buffer> {
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>`,
   )
@@ -176,8 +237,10 @@ async function buildCashflowSpSheet(): Promise<Buffer> {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`,
   )
+  zip.file('xl/styles.xml', stylesXml)
   zip.file('xl/worksheets/sheet1.xml', sheetXml)
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
 }

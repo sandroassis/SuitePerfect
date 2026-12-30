@@ -4228,7 +4228,7 @@ export function registerSheetsIpc(): void {
     if (request.targetPath !== undefined) {
       if (request.mode !== 'save-as') throw new Error('An explicit save path needs Save As.')
       if (!isAbsolute(request.targetPath)) throw new Error('Save path must be absolute.')
-      targetPath = /\.xlsx$/i.test(request.targetPath)
+      targetPath = /\.(xlsx|spsheet)$/i.test(request.targetPath)
         ? request.targetPath
         : `${request.targetPath}.xlsx`
       // only a target the MCP layer resolved for this tab may be written without a dialog
@@ -5780,7 +5780,7 @@ async function prepareWorkbookForOpen(
       if (choice === 'restore') return { openPath: recovery, restoreTarget: path }
       if (choice === 'discard') clearWorkbookRecovery(path)
     }
-    if (extension === 'xlsx' && (await stat(path)).size === 0) return openEmptyXlsx(path)
+    if ((extension === 'xlsx' || extension === 'spsheet') && (await stat(path)).size === 0) return openEmptyXlsx(path)
     return { openPath: path }
   }
   const stem = basename(path).replace(/\.[^.]+$/, '')

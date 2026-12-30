@@ -6017,7 +6017,7 @@ function registerHomeIpc(): void {
     HOME_CHANNELS.newTemplate,
     async (_event, id: SuiteTemplateId, opts?: NewFileOpts) => {
       try {
-        const kind = id === 'fluxo-caixa' ? 'sheet' : id === 'ata-reuniao' ? 'md' : 'doc'
+        const kind = id === 'fluxo-caixa' ? 'sheet' : id === 'ata-reuniao' ? 'markdown' : 'doc'
         rememberPendingDir(kind, opts)
         const tpl = await generatePtBrTemplate(id)
         const dir = newFileDir(kind)

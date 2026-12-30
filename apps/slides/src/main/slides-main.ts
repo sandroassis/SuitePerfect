@@ -8477,7 +8477,7 @@ export function startSlidesStandalone(): void {
     } else pendingOpenPath = path
   })
 
-  const argPath = process.argv.find((a) => a.toLowerCase().endsWith('.pptx'))
+  const argPath = process.argv.find((a) => /\.(pptx|spslide)$/i.test(a))
   if (argPath && existsSync(argPath)) pendingOpenPath = argPath
 
   app.whenReady().then(async () => {

@@ -1,0 +1,8 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Original flat 2D geometric SuitePerfect origami S-crest -->
+  <rect width="240" height="240" rx="56" fill="#4338CA"/>
+  <path d="M120 46L182 82L144 104L120 90L96 104L58 82L120 46Z" fill="#A5B4FC"/>
+  <path d="M58 82L120 118V162L58 126V82Z" fill="#FFFFFF"/>
+  <path d="M182 114L120 150V194L182 158V114Z" fill="#FFFFFF"/>
+  <path d="M120 194L58 158L96 136L120 150L144 136L182 158L120 194Z" fill="#A5B4FC"/>
+</svg>

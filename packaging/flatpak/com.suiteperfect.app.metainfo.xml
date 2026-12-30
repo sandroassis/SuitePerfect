@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.suiteperfect.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>SuitePerfect</name>
+  <summary>Suíte de escritório com IA — Documentos, Planilhas PT-BR, Apresentações, PDF, Markdown, HTML e Whiteboard</summary>
+  <description>
+    <p>
+      SuitePerfect é uma suíte de escritório unificada e local-first com IA integrada.
+      Reúne editor de texto, planilhas com fórmulas em Português do Brasil, apresentações,
+      PDF, Markdown, HTML e Whiteboard com extensões nativas (.spdoc, .spsheet, .spslide,
+      .sppdf, .spmd, .sphtml, .spboard) e compatibilidade total com os formatos padrão Office.
+    </p>
+  </description>
+  <developer id="com.suiteperfect">
+    <name>SuitePerfect</name>
+  </developer>
+  <launchable type="desktop-id">com.suiteperfect.app.desktop</launchable>
+  <url type="homepage">https://github.com/sandroassis/SuitePerfect</url>
+  <url type="bugtracker">https://github.com/sandroassis/SuitePerfect/issues</url>
+  <content_rating type="oars-1.1" />
+  <provides>
+    <mediatype type="application/x-suiteperfect-doc" />
+    <mediatype type="application/x-suiteperfect-sheet" />
+    <mediatype type="application/x-suiteperfect-slide" />
+    <mediatype type="application/x-suiteperfect-pdf" />
+    <mediatype type="application/x-suiteperfect-markdown" />
+    <mediatype type="application/x-suiteperfect-html" />
+    <mediatype type="application/x-suiteperfect-whiteboard" />
+    <mediatype type="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+    <mediatype type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+    <mediatype type="application/vnd.ms-excel.sheet.macroEnabled.12" />
+    <mediatype type="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+    <mediatype type="application/vnd.ms-excel" />
+    <mediatype type="text/csv" />
+    <mediatype type="text/tab-separated-values" />
+    <mediatype type="application/pdf" />
+    <mediatype type="text/markdown" />
+    <mediatype type="text/html" />
+  </provides>
+  <releases>
+    <release version="0.15.0" date="2026-12-30" />
+  </releases>
+</component>

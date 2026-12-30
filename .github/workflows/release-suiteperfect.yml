@@ -1,0 +1,68 @@
+name: Release SuitePerfect
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac:
+    name: Build macOS (.dmg + .zip + latest-mac.yml)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run notices && NODE_OPTIONS=--max-old-space-size=4096 npm run build:all
+      - run: CSC_IDENTITY_AUTO_DISCOVERY=false NODE_OPTIONS=--max-old-space-size=4096 npx electron-builder --mac --publish always
+        working-directory: apps/shell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-win:
+    name: Build Windows (.exe + latest.yml)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run notices && npm run build:all
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - run: npx electron-builder --win --publish always
+        working-directory: apps/shell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_OPTIONS: --max-old-space-size=4096
+
+  build-linux-flatpak:
+    name: Build Linux (Flatpak + AppImage + latest-linux.yml)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Flatpak build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder elfutils
+          flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08 org.electronjs.Electron2.BaseApp//24.08
+      - run: npm ci
+      - run: npm run notices && NODE_OPTIONS=--max-old-space-size=4096 npm run build:all
+      - run: NODE_OPTIONS=--max-old-space-size=4096 npx electron-builder --linux --publish always
+        working-directory: apps/shell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

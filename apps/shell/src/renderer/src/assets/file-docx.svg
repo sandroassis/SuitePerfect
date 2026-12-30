@@ -1,0 +1,12 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Original flat 2D Docs icon: bold minimalist fountain pen nib + flowing writing line -->
+  <rect width="240" height="240" rx="56" fill="#2563EB"/>
+  <!-- Stylized geometric fountain pen nib pointing down-left -->
+  <path d="M148 48L192 92L168 116L124 72L148 48Z" fill="#93C5FD"/>
+  <path d="M116 80L160 124L104 166L58 182L74 136L116 80Z" fill="#FFFFFF"/>
+  <!-- Nib slit & breather hole -->
+  <path d="M58 182L104 136" stroke="#2563EB" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="108" cy="132" r="11" fill="#2563EB"/>
+  <!-- Clean horizontal baseline flourish -->
+  <rect x="114" y="176" width="72" height="14" rx="7" fill="#93C5FD"/>
+</svg>

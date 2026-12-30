@@ -1,0 +1,10 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Original flat 2D PDF icon: minimalist folded bookmark-document + geometric ribbon seal -->
+  <rect width="240" height="240" rx="56" fill="#DC2626"/>
+  <!-- Clean rounded document card with folded corner -->
+  <path d="M64 46C64 38.268 70.268 32 78 32H138L178 72V194C178 201.732 171.732 208 164 208H78C70.268 208 64 201.732 64 194V46Z" fill="#FFFFFF"/>
+  <path d="M138 32L178 72H150C143.373 72 138 66.6274 138 60V32Z" fill="#FECDD3"/>
+  <!-- Bold original continuous geometric seal loop inside -->
+  <circle cx="120" cy="124" r="28" stroke="#DC2626" stroke-width="14"/>
+  <path d="M104 148L94 184L120 170L146 184L136 148" fill="#DC2626"/>
+</svg>

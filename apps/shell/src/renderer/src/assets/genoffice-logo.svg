@@ -1,0 +1,13 @@
+<svg width="1140" height="240" viewBox="0 0 1140 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Pure black-and-white lockup (home.css inverts this in dark mode) -->
+  <g>
+    <rect width="240" height="240" rx="54" fill="black"/>
+    <rect x="48" y="48" width="66" height="66" rx="18" fill="white"/>
+    <rect x="126" y="48" width="66" height="66" rx="18" fill="white" fill-opacity="0.45"/>
+    <rect x="48" y="126" width="66" height="66" rx="18" fill="white" fill-opacity="0.45"/>
+    <rect x="126" y="126" width="66" height="66" rx="18" fill="white"/>
+    <path d="M120 82L158 120L120 158L82 120L120 82Z" fill="black"/>
+    <path d="M120 96L144 120L120 144L96 120L120 96Z" fill="white"/>
+  </g>
+  <text x="292" y="166" fill="black" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="136" font-weight="700" letter-spacing="-3">SuitePerfect</text>
+</svg>

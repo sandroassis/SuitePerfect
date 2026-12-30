@@ -1,0 +1,14 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Original flat 2D Slides icon: layered widescreen storyboard deck + play spotlight -->
+  <rect width="240" height="240" rx="56" fill="#EA580C"/>
+  <!-- Stacked back slide peeking behind -->
+  <rect x="60" y="48" width="120" height="24" rx="10" fill="#FDBA74"/>
+  <!-- Main widescreen slide canvas -->
+  <rect x="42" y="66" width="156" height="106" rx="22" fill="#FFFFFF"/>
+  <!-- Clean amber play triangle inside slide -->
+  <path d="M104 94L150 119L104 144V94Z" fill="#EA580C"/>
+  <!-- Bottom indicator dots -->
+  <circle cx="96" cy="192" r="7" fill="#FFFFFF"/>
+  <circle cx="120" cy="192" r="7" fill="#FDBA74"/>
+  <circle cx="144" cy="192" r="7" fill="#FDBA74"/>
+</svg>

@@ -1,0 +1,13 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Original flat 2D Whiteboard icon: connected diamond & circle nodes + smooth flowing curve -->
+  <rect width="240" height="240" rx="56" fill="#7C3AED"/>
+  <!-- Smooth connecting S-curve -->
+  <path d="M86 154C118 154 114 86 154 86" stroke="#DDD6FE" stroke-width="16" stroke-linecap="round"/>
+  <!-- Bottom-left rotated diamond node -->
+  <rect x="46" y="130" width="48" height="48" rx="14" fill="#FFFFFF"/>
+  <!-- Top-right circle node -->
+  <circle cx="164" cy="86" r="30" fill="#FFFFFF"/>
+  <!-- Accent spark dot -->
+  <circle cx="72" cy="74" r="14" fill="#DDD6FE"/>
+  <rect x="142" y="150" width="52" height="22" rx="11" fill="#DDD6FE"/>
+</svg>

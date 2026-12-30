@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=SuitePerfect
+Exec=suiteperfect %U
+Terminal=false
+Type=Application
+Icon=com.suiteperfect.app
+StartupWMClass=suiteperfect
+Comment=Suíte de escritório nativa com IA: Documentos, Planilhas (fórmulas PT-BR), Apresentações, PDF, Markdown, HTML e Whiteboard
+MimeType=application/x-suiteperfect-doc;application/x-suiteperfect-sheet;application/x-suiteperfect-slide;application/x-suiteperfect-pdf;application/x-suiteperfect-markdown;application/x-suiteperfect-html;application/x-suiteperfect-whiteboard;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-excel;text/csv;text/tab-separated-values;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.spreadsheet-template;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.text-template;application/vnd.oasis.opendocument.presentation;application/vnd.oasis.opendocument.presentation-template;application/pdf;text/markdown;text/html;
+Categories=Office;

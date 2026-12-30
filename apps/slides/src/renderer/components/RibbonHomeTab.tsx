@@ -87,7 +87,7 @@ export function RibbonAiCard({ rb, locked }: { rb: RibbonTabCtx; locked: boolean
   } = rb
   return (
     <div className="ribbon-body ribbon-ai-card" inert={locked}>
-      <Group label="Genspark" groupId="ai">
+      <Group label="SuitePerfect IA" groupId="ai">
         <div className="rb-drop-wrap">
           <button
             className={`rb-big rb-split ai-entry${aiOpen ? ' active' : ''}`}

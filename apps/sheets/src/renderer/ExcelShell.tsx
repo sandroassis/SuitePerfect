@@ -1190,10 +1190,10 @@ export function ExcelShell({
           <RibbonGroup id="appGroupAiAssistant" label={t('appGroupAiAssistant')}>
             <LargeSplit
               className="ai-entry ai-split"
-              label="Genspark"
+              label="SuitePerfect IA"
               icon={<GensparkMark size={26} />}
               tip={t('aiOpenAssistant')}
-              menuLabel="Genspark"
+              menuLabel="SuitePerfect IA"
               active={isCopilotOpen}
               options={[
                 {

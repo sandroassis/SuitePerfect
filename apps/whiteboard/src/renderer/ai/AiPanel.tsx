@@ -329,7 +329,7 @@ export function AiPanel({
       className="whiteboard-ai"
       data-side={side}
       hidden={!open}
-      title="Genspark"
+      title="SuitePerfect IA"
       aria-label="SuitePerfect IA"
       actions={
         <>

@@ -143,6 +143,30 @@ export function nextTableOriginRow(tables: readonly NumbersTableModel[]): number
   return maxBottom + 2
 }
 
+/** True when a formula draft is ready to accept a cell/range reference by clicking cells. */
+export function isFormulaExpectingRef(draft: string): boolean {
+  const trimmed = draft.trimStart()
+  if (!trimmed.startsWith('=')) return false
+  return /[=(;,+\-*/^&<>:]\s*$/.test(trimmed)
+}
+
+/** Balances any unclosed '(' in a formula before committing (just like Excel/Numbers). */
+export function autoCloseFormulaParens(formula: string): string {
+  const trimmed = formula.trim()
+  if (!trimmed.startsWith('=')) return formula
+  let depth = 0
+  let inQuotes = false
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]
+    if (ch === '"') inQuotes = !inQuotes
+    else if (!inQuotes) {
+      if (ch === '(') depth++
+      else if (ch === ')' && depth > 0) depth--
+    }
+  }
+  return depth > 0 ? trimmed + ')'.repeat(depth) : trimmed
+}
+
 const STORAGE_PREFIX = 'suiteperfect-numbers-layout:'
 const DEFAULT_ROWS = 10
 const DEFAULT_COLS = 4
@@ -305,18 +329,43 @@ export function NumbersCanvas({
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
   const [editing, setEditing] = useState<EditingCellRef | null>(null)
   const [draft, setDraft] = useState('')
+  const [formulaHighlight, setFormulaHighlight] = useState<{
+    tableId: string
+    minR: number
+    maxR: number
+    minC: number
+    maxC: number
+  } | null>(null)
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null)
   const [titleDraft, setTitleDraft] = useState('')
   const [refreshTick, setRefreshTick] = useState(0)
 
+  const canvasShellRef = useRef<HTMLDivElement | null>(null)
+  const committingRef = useRef(false)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
   const dragSelectRef = useRef<{
     tableId: string
     mode: 'range' | 'row' | 'col'
     anchorR: number
     anchorC: number
   } | null>(null)
+  const formulaPickRef = useRef<{
+    tableId: string
+    anchorR: number
+    anchorC: number
+    startPos: number
+    endPos: number
+    dragging: boolean
+  } | null>(null)
   const editInputRef = useRef<HTMLInputElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
+
+  const focusCanvas = useCallback(() => {
+    requestAnimationFrame(() => {
+      canvasShellRef.current?.focus({ preventScroll: true })
+    })
+  }, [])
 
   useEffect(() => {
     const next = buildInitialState()
@@ -345,10 +394,13 @@ export function NumbersCanvas({
     })
   }, [bridge])
 
-  // End mouse drag selection on global mouseup
+  // End mouse drag selection / formula range drag on global mouseup
   useEffect(() => {
     const stopDrag = (): void => {
       dragSelectRef.current = null
+      if (formulaPickRef.current) {
+        formulaPickRef.current.dragging = false
+      }
     }
     window.addEventListener('mouseup', stopDrag)
     return () => window.removeEventListener('mouseup', stopDrag)
@@ -458,6 +510,9 @@ export function NumbersCanvas({
     (ref: EditingCellRef, seed?: string) => {
       const grid = tableData.get(ref.tableId)
       const cell = grid?.[ref.r]?.[ref.c] ?? { value: '', formula: '' }
+      committingRef.current = false
+      formulaPickRef.current = null
+      setFormulaHighlight(null)
       setSelectedItemId(null)
       setHeaderMenu(null)
       setSelection({
@@ -471,23 +526,138 @@ export function NumbersCanvas({
       setEditing(ref)
       setDraft(seed !== undefined ? seed : cell.formula || cell.value)
       requestAnimationFrame(() => {
-        editInputRef.current?.focus()
-        if (seed === undefined) editInputRef.current?.select()
+        const input = editInputRef.current
+        if (!input) return
+        input.focus()
+        if (seed === undefined) input.select()
+        else input.setSelectionRange(seed.length, seed.length)
       })
     },
     [tableData],
   )
 
   const commitEdit = useCallback(
-    (ref: EditingCellRef | null, text: string) => {
-      if (!ref) return
+    (ref: EditingCellRef | null, text: string, restoreCanvasFocus = false) => {
+      if (!ref || committingRef.current) return
+      committingRef.current = true
       const tbl = tables.find((t) => t.id === ref.tableId)
-      if (!tbl) return
-      bridge.writeCell(tbl.originRow + ref.r, tbl.originCol + ref.c, text)
+      formulaPickRef.current = null
+      setFormulaHighlight(null)
+      if (tbl) {
+        const finalText = autoCloseFormulaParens(text)
+        bridge.writeCell(tbl.originRow + ref.r, tbl.originCol + ref.c, finalText)
+      }
       setEditing(null)
       triggerRefresh()
+      if (restoreCanvasFocus) focusCanvas()
+      queueMicrotask(() => {
+        committingRef.current = false
+      })
     },
-    [bridge, tables, triggerRefresh],
+    [bridge, focusCanvas, tables, triggerRefresh],
+  )
+
+  const cancelEdit = useCallback(() => {
+    committingRef.current = true
+    formulaPickRef.current = null
+    setFormulaHighlight(null)
+    setEditing(null)
+    focusCanvas()
+    queueMicrotask(() => {
+      committingRef.current = false
+    })
+  }, [focusCanvas])
+
+  const formatCellRef = useCallback(
+    (table: NumbersTableModel, r1: number, c1: number, r2 = r1, c2 = c1): string => {
+      const minR = Math.min(r1, r2)
+      const maxR = Math.max(r1, r2)
+      const minC = Math.min(c1, c2)
+      const maxC = Math.max(c1, c2)
+      const a1 = `${columnIndexToLetters(table.originCol + minC)}${table.originRow + minR + 1}`
+      if (minR === maxR && minC === maxC) return a1
+      const a2 = `${columnIndexToLetters(table.originCol + maxC)}${table.originRow + maxR + 1}`
+      return `${a1}:${a2}`
+    },
+    [],
+  )
+
+  const applyFormulaPick = useCallback(
+    (table: NumbersTableModel, r: number, c: number, isDragExtend: boolean): boolean => {
+      if (!editing) return false
+      const currentDraft = draftRef.current
+      if (!currentDraft.trimStart().startsWith('=')) return false
+
+      if (isDragExtend) {
+        const pick = formulaPickRef.current
+        if (!pick || !pick.dragging || pick.tableId !== table.id) return false
+        const refText = formatCellRef(table, pick.anchorR, pick.anchorC, r, c)
+        const nextDraft =
+          currentDraft.slice(0, pick.startPos) + refText + currentDraft.slice(pick.endPos)
+        pick.endPos = pick.startPos + refText.length
+        setDraft(nextDraft)
+        setFormulaHighlight({
+          tableId: table.id,
+          minR: Math.min(pick.anchorR, r),
+          maxR: Math.max(pick.anchorR, r),
+          minC: Math.min(pick.anchorC, c),
+          maxC: Math.max(pick.anchorC, c),
+        })
+        requestAnimationFrame(() => {
+          const inp = editInputRef.current
+          if (inp) {
+            inp.focus()
+            inp.setSelectionRange(pick.endPos, pick.endPos)
+          }
+        })
+        return true
+      }
+
+      const prevPick = formulaPickRef.current
+      const expecting = isFormulaExpectingRef(currentDraft)
+      if (!expecting && !prevPick) return false
+
+      const refText = formatCellRef(table, r, c)
+      let startPos: number
+      let endPos: number
+      let nextDraft: string
+
+      if (prevPick && !expecting && prevPick.endPos <= currentDraft.length) {
+        // User clicked a different cell right after picking one — swap the picked reference
+        startPos = prevPick.startPos
+        nextDraft =
+          currentDraft.slice(0, prevPick.startPos) + refText + currentDraft.slice(prevPick.endPos)
+        endPos = startPos + refText.length
+      } else {
+        // Append at end (or cursor position if inside formula)
+        const inp = editInputRef.current
+        const cursor =
+          inp && typeof inp.selectionStart === 'number' ? inp.selectionStart : currentDraft.length
+        startPos = cursor
+        nextDraft = currentDraft.slice(0, cursor) + refText + currentDraft.slice(cursor)
+        endPos = startPos + refText.length
+      }
+
+      formulaPickRef.current = {
+        tableId: table.id,
+        anchorR: r,
+        anchorC: c,
+        startPos,
+        endPos,
+        dragging: true,
+      }
+      setDraft(nextDraft)
+      setFormulaHighlight({ tableId: table.id, minR: r, maxR: r, minC: c, maxC: c })
+      requestAnimationFrame(() => {
+        const inp = editInputRef.current
+        if (inp) {
+          inp.focus()
+          inp.setSelectionRange(endPos, endPos)
+        }
+      })
+      return true
+    },
+    [editing, formatCellRef],
   )
 
   const moveSelection = useCallback(
@@ -958,7 +1128,10 @@ export function NumbersCanvas({
           selection.focusC - 1,
           e.key === 'ArrowLeft' && e.shiftKey,
         )
-      } else if (e.key === 'Enter' || e.key === 'F2') {
+      } else if (e.key === 'Enter') {
+        e.preventDefault()
+        moveSelection(activeTable, selection.anchorR + (e.shiftKey ? -1 : 1), selection.anchorC)
+      } else if (e.key === 'F2') {
         e.preventDefault()
         startEditing({
           tableId: activeTable.id,
@@ -1001,6 +1174,7 @@ export function NumbersCanvas({
 
   return (
     <div
+      ref={canvasShellRef}
       className="numbers-canvas-shell"
       tabIndex={0}
       onKeyDown={handleCanvasKeyDown}
@@ -1120,21 +1294,34 @@ export function NumbersCanvas({
                 setDraft(activeCellData.formula || activeCellData.value)
               }
             }}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              formulaPickRef.current = null
+              setFormulaHighlight(null)
+              setDraft(e.target.value)
+            }}
             onKeyDown={(e) => {
               e.stopPropagation()
               if (e.key === 'Enter' && selection) {
+                e.preventDefault()
                 commitEdit(
                   { tableId: selection.tableId, r: selection.anchorR, c: selection.anchorC },
                   draft,
+                  true,
                 )
-                if (activeTable) moveSelection(activeTable, selection.anchorR + 1, selection.anchorC)
+                if (activeTable) {
+                  moveSelection(
+                    activeTable,
+                    selection.anchorR + (e.shiftKey ? -1 : 1),
+                    selection.anchorC,
+                  )
+                }
               } else if (e.key === 'Escape') {
-                setEditing(null)
+                e.preventDefault()
+                cancelEdit()
               }
             }}
             onBlur={() => {
-              if (editing) commitEdit(editing, draft)
+              if (editing && !formulaPickRef.current) commitEdit(editing, draft)
             }}
           />
         </div>
@@ -1608,6 +1795,13 @@ export function NumbersCanvas({
                             (tblBounds.maxR > tblBounds.minR || tblBounds.maxC > tblBounds.minC)
                           const isEditingCell =
                             editing?.tableId === table.id && editing.r === r && editing.c === c
+                          const isFormulaPicked =
+                            formulaHighlight !== null &&
+                            formulaHighlight.tableId === table.id &&
+                            r >= formulaHighlight.minR &&
+                            r <= formulaHighlight.maxR &&
+                            c >= formulaHighlight.minC &&
+                            c <= formulaHighlight.maxC
                           const isHeaderRow = r === 0 && table.rows > 1
                           const isHeaderCol = c === 0 && r > 0 && table.cols > 1
 
@@ -1654,6 +1848,7 @@ export function NumbersCanvas({
                                 isSingleAnchor && !isMultiSelection ? 'is-selected' : '',
                                 inRange && isMultiSelection ? 'is-in-range' : '',
                                 inRange && isSingleAnchor && isMultiSelection ? 'is-selected' : '',
+                                isFormulaPicked ? 'is-formula-ref' : '',
                               ]
                                 .filter(Boolean)
                                 .join(' ')}
@@ -1662,6 +1857,20 @@ export function NumbersCanvas({
                                 if (e.button !== 0) return
                                 e.stopPropagation()
                                 setHeaderMenu(null)
+                                // Formula range picking: clicking another cell while typing `=SOMA(`
+                                // inserts its cell/range reference without committing or blurring!
+                                if (
+                                  editing &&
+                                  (editing.tableId !== table.id ||
+                                    editing.r !== r ||
+                                    editing.c !== c) &&
+                                  draftRef.current.trimStart().startsWith('=')
+                                ) {
+                                  if (applyFormulaPick(table, r, c, false)) {
+                                    e.preventDefault()
+                                    return
+                                  }
+                                }
                                 if (
                                   editing &&
                                   (editing.tableId !== table.id ||
@@ -1669,6 +1878,10 @@ export function NumbersCanvas({
                                     editing.c !== c)
                                 ) {
                                   commitEdit(editing, draft)
+                                }
+                                if (!isEditingCell) {
+                                  e.preventDefault()
+                                  canvasShellRef.current?.focus({ preventScroll: true })
                                 }
                                 if (e.shiftKey && isTableActive && selection) {
                                   setSelection({
@@ -1697,6 +1910,10 @@ export function NumbersCanvas({
                                 }
                               }}
                               onMouseEnter={() => {
+                                if (formulaPickRef.current?.dragging) {
+                                  applyFormulaPick(table, r, c, true)
+                                  return
+                                }
                                 const drag = dragSelectRef.current
                                 if (drag && drag.tableId === table.id && drag.mode === 'range') {
                                   setSelection({
@@ -1718,21 +1935,31 @@ export function NumbersCanvas({
                                   className="numbers-cell-input"
                                   value={draft}
                                   onMouseDown={(e) => e.stopPropagation()}
-                                  onChange={(e) => setDraft(e.target.value)}
+                                  onChange={(e) => {
+                                    formulaPickRef.current = null
+                                    setFormulaHighlight(null)
+                                    setDraft(e.target.value)
+                                  }}
                                   onKeyDown={(e) => {
                                     e.stopPropagation()
                                     if (e.key === 'Enter') {
-                                      commitEdit(editing, draft)
-                                      moveSelection(table, r + 1, c)
+                                      e.preventDefault()
+                                      commitEdit(editing, draft, true)
+                                      moveSelection(table, r + (e.shiftKey ? -1 : 1), c)
                                     } else if (e.key === 'Tab') {
                                       e.preventDefault()
-                                      commitEdit(editing, draft)
+                                      commitEdit(editing, draft, true)
                                       moveSelection(table, r, c + (e.shiftKey ? -1 : 1))
                                     } else if (e.key === 'Escape') {
-                                      setEditing(null)
+                                      e.preventDefault()
+                                      cancelEdit()
                                     }
                                   }}
-                                  onBlur={() => commitEdit(editing, draft)}
+                                  onBlur={() => {
+                                    if (!formulaPickRef.current?.dragging) {
+                                      commitEdit(editing, draft)
+                                    }
+                                  }}
                                 />
                               ) : (
                                 <span className="numbers-cell-text">{cell.value}</span>

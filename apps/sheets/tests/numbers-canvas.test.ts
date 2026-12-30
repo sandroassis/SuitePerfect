@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  autoCloseFormulaParens,
   clampTableDimensions,
   columnIndexToLetters,
+  isFormulaExpectingRef,
   nextTableOriginRow,
   normalizeSelectionBounds,
   type NumbersTableModel,
@@ -60,5 +62,23 @@ describe('NumbersCanvas helpers', () => {
         tbl,
       ),
     ).toEqual({ minR: 0, maxR: 7, minC: 1, maxC: 3 })
+  })
+
+  it('detects when a formula draft expects a clicked cell/range reference', () => {
+    expect(isFormulaExpectingRef('=SOMA(')).toBe(true)
+    expect(isFormulaExpectingRef('=SE(A1>0; ')).toBe(true)
+    expect(isFormulaExpectingRef('=A1+')).toBe(true)
+    expect(isFormulaExpectingRef('=')).toBe(true)
+    expect(isFormulaExpectingRef('=SOMA(A1:A5)')).toBe(false)
+    expect(isFormulaExpectingRef('texto comum')).toBe(false)
+  })
+
+  it('auto-closes unclosed parentheses on formula commit', () => {
+    expect(autoCloseFormulaParens('=SOMA(A1:A5')).toBe('=SOMA(A1:A5)')
+    expect(autoCloseFormulaParens('=SE(SOMA(A1:A5)>10;"Sim";"Não"')).toBe(
+      '=SE(SOMA(A1:A5)>10;"Sim";"Não")',
+    )
+    expect(autoCloseFormulaParens('=SOMA(A1:A5)')).toBe('=SOMA(A1:A5)')
+    expect(autoCloseFormulaParens('123')).toBe('123')
   })
 })

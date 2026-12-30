@@ -7978,6 +7978,13 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   box-shadow: inset 0 0 0 1px var(--excel-green);
 }
 
+.numbers-cell.is-formula-ref {
+  background: var(--sheets-excel-blue-bg);
+  outline: 2px dashed var(--sheets-excel-blue);
+  outline-offset: -2px;
+  z-index: 3;
+}
+
 .numbers-context-menu {
   position: fixed;
   z-index: 60;

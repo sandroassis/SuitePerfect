@@ -18,6 +18,32 @@ export interface NumbersTableModel {
   readonly cols: number
 }
 
+export interface NumbersTextItem {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly text: string
+  readonly fontSize: 'sm' | 'md' | 'lg'
+  readonly bold: boolean
+}
+
+export interface NumbersImageItem {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly src: string
+  readonly alt: string
+}
+
+interface NumbersSavedState {
+  readonly tables: NumbersTableModel[]
+  readonly texts: NumbersTextItem[]
+  readonly images: NumbersImageItem[]
+}
+
 export interface NumbersSheetBridge {
   /** Read a rectangular block of cells from the active worksheet (0-based). */
   readBlock(
@@ -68,33 +94,48 @@ const DEFAULT_COLS = 4
 const CELL_W = 132
 const CELL_H = 32
 
-function loadSavedTables(key: string): NumbersTableModel[] | null {
+function isValidTable(item: unknown): item is NumbersTableModel {
+  const t = item as Partial<NumbersTableModel> | null
+  return (
+    typeof t?.id === 'string' &&
+    typeof t?.title === 'string' &&
+    typeof t?.x === 'number' &&
+    typeof t?.y === 'number' &&
+    typeof t?.originRow === 'number' &&
+    typeof t?.originCol === 'number' &&
+    typeof t?.rows === 'number' &&
+    typeof t?.cols === 'number'
+  )
+}
+
+function loadSavedState(key: string): NumbersSavedState | null {
   try {
     const raw = localStorage.getItem(STORAGE_PREFIX + key)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed) || parsed.length === 0) return null
-    return parsed.filter(
-      (item): item is NumbersTableModel =>
-        typeof item?.id === 'string' &&
-        typeof item?.title === 'string' &&
-        typeof item?.x === 'number' &&
-        typeof item?.y === 'number' &&
-        typeof item?.originRow === 'number' &&
-        typeof item?.originCol === 'number' &&
-        typeof item?.rows === 'number' &&
-        typeof item?.cols === 'number',
-    )
+    // Backwards compatible with v0.18.0 array format
+    if (Array.isArray(parsed)) {
+      const tables = parsed.filter(isValidTable)
+      return tables.length > 0 ? { tables, texts: [], images: [] } : null
+    }
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.tables)) {
+      const tables = parsed.tables.filter(isValidTable)
+      if (tables.length === 0) return null
+      const texts: NumbersTextItem[] = Array.isArray(parsed.texts) ? parsed.texts : []
+      const images: NumbersImageItem[] = Array.isArray(parsed.images) ? parsed.images : []
+      return { tables, texts, images }
+    }
+    return null
   } catch {
     return null
   }
 }
 
-function saveTables(key: string, tables: readonly NumbersTableModel[]): void {
+function saveState(key: string, state: NumbersSavedState): void {
   try {
-    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(tables))
+    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(state))
   } catch {
-    // ignore storage quota errors
+    // ignore storage quota errors (e.g. very large embedded images)
   }
 }
 
@@ -117,51 +158,68 @@ export function NumbersCanvas({
 }: NumbersCanvasProps): React.JSX.Element {
   const sheetKey = bridge.getSheetKey()
 
-  const buildInitialTables = useCallback((): NumbersTableModel[] => {
-    const saved = loadSavedTables(sheetKey)
-    if (saved && saved.length > 0) return saved
+  const buildInitialState = useCallback((): NumbersSavedState => {
+    const saved = loadSavedState(sheetKey)
+    if (saved) return saved
     const bounds = bridge.detectUsedBounds()
     const dims = bounds
       ? clampTableDimensions(Math.max(bounds.rows, 6), Math.max(bounds.cols, 4))
       : { rows: DEFAULT_ROWS, cols: DEFAULT_COLS }
-    return [
-      {
-        id: 'tbl-1',
-        title: 'Tabela 1',
-        x: 48,
-        y: 36,
-        originRow: 0,
-        originCol: 0,
-        rows: dims.rows,
-        cols: dims.cols,
-      },
-    ]
+    return {
+      tables: [
+        {
+          id: 'tbl-1',
+          title: 'Tabela 1',
+          x: 56,
+          y: 44,
+          originRow: 0,
+          originCol: 0,
+          rows: dims.rows,
+          cols: dims.cols,
+        },
+      ],
+      texts: [],
+      images: [],
+    }
   }, [bridge, sheetKey])
 
-  const [tables, setTables] = useState<NumbersTableModel[]>(buildInitialTables)
+  const initial = useMemo(() => buildInitialState(), [buildInitialState])
+  const [tables, setTables] = useState<NumbersTableModel[]>(initial.tables)
+  const [texts, setTexts] = useState<NumbersTextItem[]>(initial.texts)
+  const [images, setImages] = useState<NumbersImageItem[]>(initial.images)
+
   const [active, setActive] = useState<ActiveCellRef | null>(() => ({
-    tableId: 'tbl-1',
+    tableId: initial.tables[0]?.id ?? 'tbl-1',
     r: 1,
     c: 1,
   }))
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
+  const [editingTextId, setEditingTextId] = useState<string | null>(null)
   const [editing, setEditing] = useState<ActiveCellRef | null>(null)
   const [draft, setDraft] = useState('')
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null)
   const [titleDraft, setTitleDraft] = useState('')
   const [refreshTick, setRefreshTick] = useState(0)
+
   const editInputRef = useRef<HTMLInputElement | null>(null)
+  const imageInputRef = useRef<HTMLInputElement | null>(null)
 
   // Re-initialize if user switches sheets/workbooks while in Numbers mode
   useEffect(() => {
-    setTables(buildInitialTables())
+    const next = buildInitialState()
+    setTables(next.tables)
+    setTexts(next.texts)
+    setImages(next.images)
     setEditing(null)
+    setSelectedItemId(null)
+    setEditingTextId(null)
     setRefreshTick((n) => n + 1)
-  }, [sheetKey, buildInitialTables])
+  }, [sheetKey, buildInitialState])
 
-  // Persist layout changes
+  // Persist layout & freeform items
   useEffect(() => {
-    saveTables(sheetKey, tables)
-  }, [sheetKey, tables])
+    saveState(sheetKey, { tables, texts, images })
+  }, [sheetKey, tables, texts, images])
 
   // Refresh cell values when formula language toggles
   useEffect(() => {
@@ -198,6 +256,7 @@ export function NumbersCanvas({
     (ref: ActiveCellRef, seed?: string) => {
       const grid = tableData.get(ref.tableId)
       const cell = grid?.[ref.r]?.[ref.c] ?? { value: '', formula: '' }
+      setSelectedItemId(null)
       setActive(ref)
       setEditing(ref)
       setDraft(seed !== undefined ? seed : cell.formula || cell.value)
@@ -216,7 +275,6 @@ export function NumbersCanvas({
       if (!tbl) return
       bridge.writeCell(tbl.originRow + ref.r, tbl.originCol + ref.c, text)
       setEditing(null)
-      // Give Univer's async formula engine a brief tick to recalculate dependent cells
       setRefreshTick((n) => n + 1)
       window.setTimeout(() => setRefreshTick((n) => n + 1), 80)
     },
@@ -240,11 +298,12 @@ export function NumbersCanvas({
   )
 
   const addNewTable = useCallback(() => {
+    setSelectedItemId(null)
     setTables((prev) => {
       const num = prev.length + 1
       const last = prev[prev.length - 1]
-      const nextX = last ? Math.min(last.x + 56, 360) : 48
-      const nextY = last ? last.y + last.rows * CELL_H + 110 : 36
+      const nextX = last ? Math.min(last.x + 48, 340) : 56
+      const nextY = last ? last.y + last.rows * CELL_H + 110 : 44
       const newTbl: NumbersTableModel = {
         id: `tbl-${Date.now()}`,
         title: `Tabela ${num}`,
@@ -260,11 +319,56 @@ export function NumbersCanvas({
     })
   }, [])
 
+  const addTextBox = useCallback(() => {
+    const id = `txt-${Date.now()}`
+    const offset = (texts.length % 5) * 28
+    const item: NumbersTextItem = {
+      id,
+      x: 56 + offset,
+      y: 20 + offset,
+      width: 280,
+      text: 'Digite seu texto aqui…',
+      fontSize: 'md',
+      bold: false,
+    }
+    setTexts((prev) => [...prev, item])
+    setActive(null)
+    setSelectedItemId(id)
+    setEditingTextId(id)
+  }, [texts.length])
+
+  const handleImageFileSelected = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const src = typeof reader.result === 'string' ? reader.result : ''
+      if (!src) return
+      const probe = new Image()
+      probe.onload = () => {
+        const maxW = 360
+        const ratio = probe.naturalHeight > 0 ? probe.naturalWidth / probe.naturalHeight : 16 / 9
+        const width = Math.min(maxW, Math.max(120, probe.naturalWidth || 280))
+        const height = Math.round(width / ratio)
+        const id = `img-${Date.now()}`
+        setImages((prev) => [
+          ...prev,
+          { id, x: 520, y: 48 + (prev.length % 4) * 32, width, height, src, alt: file.name },
+        ])
+        setActive(null)
+        setSelectedItemId(id)
+      }
+      probe.src = src
+    }
+    reader.readAsDataURL(file)
+  }, [])
+
   const organizeTables = useCallback(() => {
     setTables((prev) => {
-      let yCursor = 36
+      let yCursor = 44
       return prev.map((tbl) => {
-        const placed = { ...tbl, x: 48, y: yCursor }
+        const placed = { ...tbl, x: 56, y: yCursor }
         yCursor += tbl.rows * CELL_H + 120
         return placed
       })
@@ -291,8 +395,8 @@ export function NumbersCanvas({
       const origY = table.y
 
       const onMove = (ev: MouseEvent): void => {
-        const nextX = Math.max(16, origX + (ev.clientX - startX))
-        const nextY = Math.max(16, origY + (ev.clientY - startY))
+        const nextX = Math.max(12, origX + (ev.clientX - startX))
+        const nextY = Math.max(12, origY + (ev.clientY - startY))
         updateTable(table.id, (t) => ({ ...t, x: nextX, y: nextY }))
       }
       const onUp = (): void => {
@@ -305,7 +409,63 @@ export function NumbersCanvas({
     [updateTable],
   )
 
-  // Dragging a resize handle (cols, rows, or both)
+  // Dragging a freeform text or image element
+  const startDragElement = useCallback(
+    (
+      kind: 'text' | 'image',
+      id: string,
+      origX: number,
+      origY: number,
+      e: React.MouseEvent,
+    ) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const startX = e.clientX
+      const startY = e.clientY
+
+      const onMove = (ev: MouseEvent): void => {
+        const nextX = Math.max(12, origX + (ev.clientX - startX))
+        const nextY = Math.max(12, origY + (ev.clientY - startY))
+        if (kind === 'text') {
+          setTexts((prev) => prev.map((it) => (it.id === id ? { ...it, x: nextX, y: nextY } : it)))
+        } else {
+          setImages((prev) => prev.map((it) => (it.id === id ? { ...it, x: nextX, y: nextY } : it)))
+        }
+      }
+      const onUp = (): void => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+      }
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    },
+    [],
+  )
+
+  // Resizing a freeform image preserving aspect ratio
+  const startResizeImage = useCallback((img: NumbersImageItem, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const startX = e.clientX
+    const origW = img.width
+    const ratio = img.height > 0 ? img.width / img.height : 1
+
+    const onMove = (ev: MouseEvent): void => {
+      const nextW = Math.max(60, Math.min(960, origW + (ev.clientX - startX)))
+      const nextH = Math.max(40, Math.round(nextW / ratio))
+      setImages((prev) =>
+        prev.map((it) => (it.id === img.id ? { ...it, width: nextW, height: nextH } : it)),
+      )
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }, [])
+
+  // Dragging a table resize handle (cols, rows, or both)
   const startResizeTable = useCallback(
     (table: NumbersTableModel, axis: 'cols' | 'rows' | 'both', e: React.MouseEvent) => {
       e.preventDefault()
@@ -328,7 +488,7 @@ export function NumbersCanvas({
       const onUp = (): void => {
         window.removeEventListener('mousemove', onMove)
         window.removeEventListener('mouseup', onUp)
-        // A quick click (without drag) adds 1 column / 1 row just like a quick-add button
+        // A quick click without dragging adds 1 column / 1 row
         if (!dragged) {
           updateTable(table.id, (t) => {
             const next = clampTableDimensions(
@@ -348,7 +508,15 @@ export function NumbersCanvas({
   // Keyboard navigation on the active table when not editing an input
   const handleCanvasKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (editing || editingTitleId || !active || !activeTable) return
+      if (editing || editingTitleId || editingTextId) return
+      if (selectedItemId && (e.key === 'Backspace' || e.key === 'Delete')) {
+        e.preventDefault()
+        setTexts((prev) => prev.filter((it) => it.id !== selectedItemId))
+        setImages((prev) => prev.filter((it) => it.id !== selectedItemId))
+        setSelectedItemId(null)
+        return
+      }
+      if (!active || !activeTable) return
       if (e.key === 'ArrowDown') {
         e.preventDefault()
         moveSelection(activeTable, active.r + 1, active.c)
@@ -373,7 +541,17 @@ export function NumbersCanvas({
         startEditing(active, e.key)
       }
     },
-    [active, activeTable, bridge, editing, editingTitleId, moveSelection, startEditing],
+    [
+      active,
+      activeTable,
+      bridge,
+      editing,
+      editingTextId,
+      editingTitleId,
+      moveSelection,
+      selectedItemId,
+      startEditing,
+    ],
   )
 
   const formulaBarDisplay = editing ? draft : activeCellData.formula || activeCellData.value
@@ -385,6 +563,14 @@ export function NumbersCanvas({
       onKeyDown={handleCanvasKeyDown}
       aria-label="Modo Numbers"
     >
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleImageFileSelected}
+      />
+
       <div className="numbers-toolbar">
         <div className="numbers-toolbar-left">
           <button
@@ -392,14 +578,24 @@ export function NumbersCanvas({
             className="numbers-tool-btn numbers-tool-btn-primary"
             onClick={addNewTable}
           >
-            + Nova Tabela
+            + Tabela
+          </button>
+          <button type="button" className="numbers-tool-btn" onClick={addTextBox}>
+            + Texto
+          </button>
+          <button
+            type="button"
+            className="numbers-tool-btn"
+            onClick={() => imageInputRef.current?.click()}
+          >
+            + Imagem
           </button>
           <button type="button" className="numbers-tool-btn" onClick={organizeTables}>
-            Organizar tabelas
+            Organizar
           </button>
           <span className="numbers-toolbar-sep" aria-hidden="true" />
           <span className="numbers-cell-ref" title="Célula selecionada na planilha">
-            {activeAddress || 'A1'}
+            {activeAddress || '—'}
           </span>
           <span className="numbers-fx-badge" aria-hidden="true">
             fx
@@ -410,8 +606,8 @@ export function NumbersCanvas({
             value={formulaBarDisplay}
             placeholder={
               ptBrFormulas
-                ? 'Digite um valor ou fórmula (ex.: =SOMA(B2:B10))'
-                : 'Enter value or formula (e.g. =SUM(B2:B10))'
+                ? 'Valor ou fórmula (ex.: =SOMA(B2:B10))'
+                : 'Value or formula (e.g. =SUM(B2:B10))'
             }
             onFocus={() => {
               if (active && !editing) {
@@ -435,9 +631,6 @@ export function NumbersCanvas({
           />
         </div>
         <div className="numbers-toolbar-right">
-          <span className="numbers-sync-hint">
-            Arraste ○ para mover • || colunas • = linhas
-          </span>
           <button
             type="button"
             className="numbers-tool-btn"
@@ -449,7 +642,167 @@ export function NumbersCanvas({
         </div>
       </div>
 
-      <div className="numbers-stage">
+      {/* Pure page canvas (no cards!) */}
+      <div
+        className="numbers-stage"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) {
+            if (editing) commitEdit(editing, draft)
+            setActive(null)
+            setSelectedItemId(null)
+            setEditingTextId(null)
+          }
+        }}
+      >
+        {/* Freeform Text elements on the page */}
+        {texts.map((item) => {
+          const isSelected = selectedItemId === item.id
+          const isEditingThis = editingTextId === item.id
+          return (
+            <div
+              key={item.id}
+              className={`numbers-text-item numbers-text-${item.fontSize}${item.bold ? ' is-bold' : ''}${isSelected ? ' is-selected' : ''}`}
+              style={{ left: item.x, top: item.y, width: item.width }}
+              onMouseDown={(e) => {
+                e.stopPropagation()
+                setActive(null)
+                setSelectedItemId(item.id)
+                if (!isEditingThis) startDragElement('text', item.id, item.x, item.y, e)
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                setEditingTextId(item.id)
+              }}
+            >
+              {isSelected && (
+                <div className="numbers-item-controls" onMouseDown={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className={`numbers-item-chip${item.fontSize === 'sm' ? ' is-on' : ''}`}
+                    onClick={() =>
+                      setTexts((prev) =>
+                        prev.map((it) => (it.id === item.id ? { ...it, fontSize: 'sm' } : it)),
+                      )
+                    }
+                  >
+                    P
+                  </button>
+                  <button
+                    type="button"
+                    className={`numbers-item-chip${item.fontSize === 'md' ? ' is-on' : ''}`}
+                    onClick={() =>
+                      setTexts((prev) =>
+                        prev.map((it) => (it.id === item.id ? { ...it, fontSize: 'md' } : it)),
+                      )
+                    }
+                  >
+                    M
+                  </button>
+                  <button
+                    type="button"
+                    className={`numbers-item-chip${item.fontSize === 'lg' ? ' is-on' : ''}`}
+                    onClick={() =>
+                      setTexts((prev) =>
+                        prev.map((it) => (it.id === item.id ? { ...it, fontSize: 'lg' } : it)),
+                      )
+                    }
+                  >
+                    G
+                  </button>
+                  <button
+                    type="button"
+                    className={`numbers-item-chip${item.bold ? ' is-on' : ''}`}
+                    onClick={() =>
+                      setTexts((prev) =>
+                        prev.map((it) => (it.id === item.id ? { ...it, bold: !it.bold } : it)),
+                      )
+                    }
+                  >
+                    <strong>N</strong>
+                  </button>
+                  <button
+                    type="button"
+                    className="numbers-item-chip numbers-item-del"
+                    title="Remover texto"
+                    onClick={() => {
+                      setTexts((prev) => prev.filter((it) => it.id !== item.id))
+                      setSelectedItemId(null)
+                      setEditingTextId(null)
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              {isEditingThis ? (
+                <textarea
+                  className="numbers-text-editor"
+                  value={item.text}
+                  autoFocus
+                  rows={2}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onChange={(e) =>
+                    setTexts((prev) =>
+                      prev.map((it) => (it.id === item.id ? { ...it, text: e.target.value } : it)),
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    e.stopPropagation()
+                    if (e.key === 'Escape') setEditingTextId(null)
+                  }}
+                  onBlur={() => setEditingTextId(null)}
+                />
+              ) : (
+                <div className="numbers-text-content">{item.text}</div>
+              )}
+            </div>
+          )
+        })}
+
+        {/* Freeform Image elements on the page */}
+        {images.map((img) => {
+          const isSelected = selectedItemId === img.id
+          return (
+            <div
+              key={img.id}
+              className={`numbers-image-item${isSelected ? ' is-selected' : ''}`}
+              style={{ left: img.x, top: img.y, width: img.width, height: img.height }}
+              onMouseDown={(e) => {
+                e.stopPropagation()
+                setActive(null)
+                setEditingTextId(null)
+                setSelectedItemId(img.id)
+                startDragElement('image', img.id, img.x, img.y, e)
+              }}
+            >
+              <img src={img.src} alt={img.alt} draggable={false} className="numbers-image-el" />
+              {isSelected && (
+                <>
+                  <button
+                    type="button"
+                    className="numbers-image-del"
+                    title="Remover imagem"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => {
+                      setImages((prev) => prev.filter((it) => it.id !== img.id))
+                      setSelectedItemId(null)
+                    }}
+                  >
+                    ×
+                  </button>
+                  <span
+                    className="numbers-image-resize"
+                    title="Arraste para redimensionar"
+                    onMouseDown={(e) => startResizeImage(img, e)}
+                  />
+                </>
+              )}
+            </div>
+          )
+        })}
+
+        {/* Floating Apple Numbers-style tables directly on the clean page */}
         {tables.map((table) => {
           const isTableActive = active?.tableId === table.id
           const grid = tableData.get(table.id) ?? []
@@ -457,18 +810,21 @@ export function NumbersCanvas({
           return (
             <div
               key={table.id}
-              className={`numbers-table-card${isTableActive ? ' is-active' : ''}`}
+              className={`numbers-table-object${isTableActive ? ' is-active' : ''}`}
               style={{ left: table.x, top: table.y }}
-              onMouseDown={() => {
+              onMouseDown={(e) => {
+                e.stopPropagation()
+                setSelectedItemId(null)
+                setEditingTextId(null)
                 if (!isTableActive) setActive({ tableId: table.id, r: 0, c: 0 })
               }}
             >
-              {/* Top row: move circle handle + detached column header pills + add-column handle */}
+              {/* Top chrome: move circle handle + detached column header pills + add/resize columns handle */}
               <div className="numbers-top-chrome">
                 <button
                   type="button"
                   className="numbers-circle-handle numbers-move-handle"
-                  title="Arraste para mover a tabela na tela"
+                  title="Arraste para mover a tabela na página"
                   aria-label="Mover tabela"
                   onMouseDown={(e) => startDragTable(table, e)}
                 >
@@ -491,31 +847,15 @@ export function NumbersCanvas({
                   })}
                 </div>
 
-                <div className="numbers-handle-group">
-                  <button
-                    type="button"
-                    className="numbers-circle-handle"
-                    title="Clique para adicionar coluna ou arraste para redimensionar"
-                    aria-label="Adicionar ou redimensionar colunas"
-                    onMouseDown={(e) => startResizeTable(table, 'cols', e)}
-                  >
-                    ‖
-                  </button>
-                  {table.cols > 2 && (
-                    <button
-                      type="button"
-                      className="numbers-mini-minus"
-                      title="Remover última coluna"
-                      aria-label="Remover coluna"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        updateTable(table.id, (t) => ({ ...t, cols: Math.max(2, t.cols - 1) }))
-                      }}
-                    >
-                      −
-                    </button>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  className="numbers-circle-handle"
+                  title="Clique para adicionar coluna ou arraste para aumentar/diminuir colunas"
+                  aria-label="Adicionar ou redimensionar colunas"
+                  onMouseDown={(e) => startResizeTable(table, 'cols', e)}
+                >
+                  ‖
+                </button>
               </div>
 
               {/* Table title */}
@@ -555,11 +895,11 @@ export function NumbersCanvas({
                     {table.title}
                   </span>
                 )}
-                {tables.length > 1 && (
+                {tables.length > 1 && isTableActive && (
                   <button
                     type="button"
                     className="numbers-remove-table"
-                    title="Remover tabela da tela"
+                    title="Remover tabela da página"
                     aria-label={`Remover ${table.title}`}
                     onClick={() => removeTable(table.id)}
                   >
@@ -611,7 +951,12 @@ export function NumbersCanvas({
                               .join(' ')}
                             style={{ width: CELL_W, height: CELL_H }}
                             onClick={() => {
-                              if (editing && (editing.tableId !== table.id || editing.r !== r || editing.c !== c)) {
+                              if (
+                                editing &&
+                                (editing.tableId !== table.id ||
+                                  editing.r !== r ||
+                                  editing.c !== c)
+                              ) {
                                 commitEdit(editing, draft)
                               }
                               setActive({ tableId: table.id, r, c })
@@ -651,38 +996,22 @@ export function NumbersCanvas({
                 </div>
               </div>
 
-              {/* Bottom chrome: add-row circle handle + corner both-axis resize handle */}
+              {/* Bottom chrome: add/resize rows handle + corner both-axis resize handle */}
               <div className="numbers-bottom-chrome">
-                <div className="numbers-handle-group">
-                  <button
-                    type="button"
-                    className="numbers-circle-handle"
-                    title="Clique para adicionar linha ou arraste para redimensionar"
-                    aria-label="Adicionar ou redimensionar linhas"
-                    onMouseDown={(e) => startResizeTable(table, 'rows', e)}
-                  >
-                    =
-                  </button>
-                  {table.rows > 2 && (
-                    <button
-                      type="button"
-                      className="numbers-mini-minus"
-                      title="Remover última linha"
-                      aria-label="Remover linha"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        updateTable(table.id, (t) => ({ ...t, rows: Math.max(2, t.rows - 1) }))
-                      }}
-                    >
-                      −
-                    </button>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  className="numbers-circle-handle"
+                  title="Clique para adicionar linha ou arraste para aumentar/diminuir linhas"
+                  aria-label="Adicionar ou redimensionar linhas"
+                  onMouseDown={(e) => startResizeTable(table, 'rows', e)}
+                >
+                  =
+                </button>
 
                 <button
                   type="button"
                   className="numbers-circle-handle numbers-corner-handle"
-                  title="Arraste para adicionar ou remover linhas e colunas ao mesmo tempo"
+                  title="Arraste para aumentar ou diminuir linhas e colunas ao mesmo tempo"
                   aria-label="Redimensionar linhas e colunas"
                   onMouseDown={(e) => startResizeTable(table, 'both', e)}
                 >

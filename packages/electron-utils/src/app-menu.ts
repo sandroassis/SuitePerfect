@@ -929,11 +929,12 @@ async function openAboutWindow(labels: AppMenuLabels): Promise<void> {
 </head>
 <body>
   <div class="header">
-    <svg class="logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <rect width="64" height="64" rx="14" fill="#4338CA"/>
-      <path d="M32 14L48 23L32 32L16 23L32 14Z" fill="#E0E7FF"/>
-      <path d="M16 32L32 41L48 32" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M16 41L32 50L48 41" stroke="#A5B4FC" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <svg class="logo" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="240" height="240" rx="56" fill="#4338CA"/>
+      <path d="M120 46L182 82L144 104L120 90L96 104L58 82L120 46Z" fill="#A5B4FC"/>
+      <path d="M58 82L120 118V162L58 126V82Z" fill="#FFFFFF"/>
+      <path d="M182 114L120 150V194L182 158V114Z" fill="#FFFFFF"/>
+      <path d="M120 194L58 158L96 136L120 150L144 136L182 158L120 194Z" fill="#A5B4FC"/>
     </svg>
     <div>
       <div class="title-row">
@@ -978,8 +979,9 @@ async function openAboutWindow(labels: AppMenuLabels): Promise<void> {
 </html>`
 
   const win = new BrowserWindow({
-    width: 480,
-    height: 410,
+    width: 500,
+    height: 465,
+    useContentSize: true,
     resizable: false,
     minimizable: false,
     maximizable: false,

@@ -7573,21 +7573,183 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   background: var(--sheets-paper);
 }
 
-.numbers-table-card {
+.numbers-table-object {
   position: absolute;
   display: inline-flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--sheets-paper);
-  box-shadow: var(--shadow-panel);
-  border: 1px solid var(--border);
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   user-select: none;
 }
 
-.numbers-table-card.is-active {
+.numbers-table-object:not(.is-active) .numbers-top-chrome,
+.numbers-table-object:not(.is-active) .numbers-row-headers,
+.numbers-table-object:not(.is-active) .numbers-bottom-chrome {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
+.numbers-table-object:hover .numbers-top-chrome,
+.numbers-table-object:hover .numbers-row-headers,
+.numbers-table-object:hover .numbers-bottom-chrome,
+.numbers-table-object.is-active .numbers-top-chrome,
+.numbers-table-object.is-active .numbers-row-headers,
+.numbers-table-object.is-active .numbers-bottom-chrome {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Freeform Text & Image items on the Numbers page */
+.numbers-text-item {
+  position: absolute;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--text);
+  cursor: move;
+  user-select: none;
+}
+
+.numbers-text-item:hover {
+  border-color: var(--border);
+}
+
+.numbers-text-item.is-selected {
   border-color: var(--excel-green);
+}
+
+.numbers-text-sm {
+  font-size: 13px;
+}
+
+.numbers-text-md {
+  font-size: 17px;
+}
+
+.numbers-text-lg {
+  font-size: 24px;
+}
+
+.numbers-text-item.is-bold {
+  font-weight: 700;
+}
+
+.numbers-text-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.4;
+}
+
+.numbers-text-editor {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: both;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
+  padding: 0;
+  margin: 0;
+}
+
+.numbers-item-controls {
+  position: absolute;
+  top: -30px;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-panel);
+}
+
+.numbers-item-chip {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.numbers-item-chip:hover {
+  background: var(--surface-hover);
+}
+
+.numbers-item-chip.is-on {
+  background: var(--excel-green-soft);
+  color: var(--excel-green-dark);
+  border-color: var(--excel-green);
+}
+
+.numbers-item-del:hover {
+  color: var(--sheets-error);
+}
+
+.numbers-image-item {
+  position: absolute;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: move;
+  user-select: none;
+}
+
+.numbers-image-item:hover {
+  border-color: var(--border);
+}
+
+.numbers-image-item.is-selected {
+  border-color: var(--excel-green);
+}
+
+.numbers-image-el {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  border-radius: 3px;
+}
+
+.numbers-image-del {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.numbers-image-del:hover {
+  color: var(--sheets-error);
+  border-color: var(--sheets-error);
+}
+
+.numbers-image-resize {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--excel-green);
+  border: 2px solid var(--sheets-paper);
+  cursor: nwse-resize;
 }
 
 .numbers-top-chrome {
@@ -7842,25 +8004,4 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
 
 .numbers-corner-handle {
   cursor: nwse-resize;
-}
-
-.numbers-mini-minus {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.numbers-mini-minus:hover {
-  background: var(--surface-hover);
-  color: var(--text);
 }

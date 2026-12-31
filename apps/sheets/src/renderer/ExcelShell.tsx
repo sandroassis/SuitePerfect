@@ -1306,6 +1306,7 @@ export function ExcelShell({
               <NumbersCanvas
                 bridge={numbersBridge}
                 ptBrFormulas={ptBrFormulas}
+                showFormulas={showFormulas}
                 onExitNumbersMode={() => setNumbersMode(false)}
               />
             )}

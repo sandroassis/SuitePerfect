@@ -3,9 +3,15 @@ import {
   autoCloseFormulaParens,
   clampTableDimensions,
   columnIndexToLetters,
+  computeAutoFillEntry,
   isFormulaExpectingRef,
+  lettersToColumnIndex,
   nextTableOriginRow,
   normalizeSelectionBounds,
+  parseFormulaReferences,
+  parseSpreadsheetInput,
+  shiftBlockFormulaRefs,
+  shiftFormulaForFill,
   type NumbersTableModel,
 } from '../src/renderer/NumbersCanvas'
 
@@ -20,7 +26,7 @@ describe('NumbersCanvas helpers', () => {
   it('clamps table dimensions within safe bounds (min 1x1 cell)', () => {
     expect(clampTableDimensions(0, 0)).toEqual({ rows: 1, cols: 1 })
     expect(clampTableDimensions(1, 1)).toEqual({ rows: 1, cols: 1 })
-    expect(clampTableDimensions(100, 40)).toEqual({ rows: 60, cols: 26 })
+    expect(clampTableDimensions(100, 40)).toEqual({ rows: 80, cols: 30 })
     expect(clampTableDimensions(10, 4)).toEqual({ rows: 10, cols: 4 })
   })
 
@@ -80,5 +86,53 @@ describe('NumbersCanvas helpers', () => {
     )
     expect(autoCloseFormulaParens('=SOMA(A1:A5)')).toBe('=SOMA(A1:A5)')
     expect(autoCloseFormulaParens('123')).toBe('123')
+  })
+
+  it('extracts multi-color cell and range references from existing formulas', () => {
+    expect(lettersToColumnIndex('A')).toBe(0)
+    expect(lettersToColumnIndex('E')).toBe(4)
+    expect(lettersToColumnIndex('AA')).toBe(26)
+
+    const refs = parseFormulaReferences('=SOMASE(D4:D7; "Entrada B2"; $E$4:$E$7) + LOG10(E9)')
+    expect(refs).toHaveLength(3)
+    expect(refs[0]).toMatchObject({ token: 'D4:D7', minR: 3, maxR: 6, minC: 3, maxC: 3, colorIndex: 0 })
+    expect(refs[1]).toMatchObject({
+      token: '$E$4:$E$7',
+      minR: 3,
+      maxR: 6,
+      minC: 4,
+      maxC: 4,
+      colorIndex: 1,
+    })
+    expect(refs[2]).toMatchObject({ token: 'E9', minR: 8, maxR: 8, minC: 4, maxC: 4, colorIndex: 2 })
+  })
+
+  it('shifts relative formula references on Auto-Fill while respecting $ locks', () => {
+    expect(shiftFormulaForFill('=SOMA(B2:D2)+$E$1+$A2+B$1', 2, 1)).toBe(
+      '=SOMA(C4:E4)+$E$1+$A4+C$1',
+    )
+  })
+
+  it('parses Brazilian numbers, currency, percentages, and auto-fill progressions', () => {
+    expect(parseSpreadsheetInput('1.250,50')).toEqual({ kind: 'number', value: 1250.5 })
+    expect(parseSpreadsheetInput('R$ 4.500,00')).toEqual({ kind: 'number', value: 4500 })
+    expect(parseSpreadsheetInput('12,5%')).toEqual({ kind: 'number', value: 0.125, percent: true })
+    expect(parseSpreadsheetInput("'00123")).toEqual({ kind: 'text', value: '00123' })
+
+    // Linear series 10, 20 -> 30, 40
+    const slice = [
+      { value: '10', formula: '' },
+      { value: '20', formula: '' },
+    ]
+    expect(computeAutoFillEntry(slice, 0, 1, true)).toBe('30')
+    expect(computeAutoFillEntry(slice, 1, 1, true)).toBe('40')
+
+    // Formula fill down
+    const fSlice = [{ value: '100', formula: '=SOMA(B2:D2)' }]
+    expect(computeAutoFillEntry(fSlice, 0, 1, true)).toBe('=SOMA(B3:D3)')
+    expect(computeAutoFillEntry(fSlice, 1, 1, true)).toBe('=SOMA(B4:D4)')
+
+    // Structural row insert shifts formula references inside the table block
+    expect(shiftBlockFormulaRefs('=SUM(E4:E7)+E9', 'row', 5, 11, 1)).toBe('=SUM(E4:E8)+E10')
   })
 })

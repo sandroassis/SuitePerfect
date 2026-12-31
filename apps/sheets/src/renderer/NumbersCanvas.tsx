@@ -60,6 +60,12 @@ interface NumbersSavedState {
   readonly images: NumbersImageItem[]
 }
 
+export interface NumbersSheetTabInfo {
+  readonly id: string
+  readonly name: string
+  readonly active: boolean
+}
+
 export interface NumbersSheetBridge {
   /** Read a rectangular block of cells (values, formulas, styles) from the active worksheet. */
   readBlock(
@@ -76,7 +82,7 @@ export interface NumbersSheetBridge {
   setColumnWidth(col: number, widthPx: number): void
   /** Persist row height to the underlying Univer worksheet. */
   setRowHeight(row: number, heightPx: number): void
-  /** Subscribe to external worksheet edits (Ribbon formatting, AutoSum, Undo/Redo, AI). */
+  /** Subscribe to external worksheet edits & formula recalculation completion. */
   subscribeChanges(listener: () => void): () => void
   /** Insert a blank row inside a table's backing block, shifting lower rows down by 1. */
   insertRowInBlock(
@@ -114,6 +120,12 @@ export interface NumbersSheetBridge {
   detectUsedBounds(): { rows: number; cols: number } | null
   /** Stable identifier for the current workbook+sheet (for persisting layout). */
   getSheetKey(): string
+  /** List visible worksheet tabs so multi-sheet workbooks can switch sheets in Numbers mode. */
+  listSheets?(): readonly NumbersSheetTabInfo[]
+  /** Switch active worksheet tab. */
+  activateSheet?(sheetId: string): void
+  /** Create a new worksheet tab. */
+  addSheet?(): void
 }
 
 export function columnIndexToLetters(colIndex: number): string {
@@ -127,10 +139,21 @@ export function columnIndexToLetters(colIndex: number): string {
   return out
 }
 
+export function lettersToColumnIndex(letters: string): number {
+  const clean = letters.replace(/\$/g, '').toUpperCase()
+  let n = 0
+  for (let i = 0; i < clean.length; i++) {
+    const code = clean.charCodeAt(i)
+    if (code < 65 || code > 90) return -1
+    n = n * 26 + (code - 64)
+  }
+  return n - 1
+}
+
 export function clampTableDimensions(rows: number, cols: number): { rows: number; cols: number } {
   return {
-    rows: Math.max(1, Math.min(60, Math.round(rows))),
-    cols: Math.max(1, Math.min(26, Math.round(cols))),
+    rows: Math.max(1, Math.min(80, Math.round(rows))),
+    cols: Math.max(1, Math.min(30, Math.round(cols))),
   }
 }
 
@@ -143,9 +166,9 @@ export function nextTableOriginRow(tables: readonly NumbersTableModel[]): number
   return maxBottom + 2
 }
 
-/** True when a formula draft is ready to accept a cell/range reference by clicking cells. */
-export function isFormulaExpectingRef(draft: string): boolean {
-  const trimmed = draft.trimStart()
+/** True when a formula draft (up to cursor) is ready to accept a clicked cell/range reference. */
+export function isFormulaExpectingRef(draftBeforeCursor: string): boolean {
+  const trimmed = draftBeforeCursor.trimStart()
   if (!trimmed.startsWith('=')) return false
   return /[=(;,+\-*/^&<>:]\s*$/.test(trimmed)
 }
@@ -165,6 +188,350 @@ export function autoCloseFormulaParens(formula: string): string {
     }
   }
   return depth > 0 ? trimmed + ')'.repeat(depth) : trimmed
+}
+
+export interface FormulaReferenceSpan {
+  readonly token: string
+  readonly start: number
+  readonly end: number
+  /** 0-based inclusive sheet coordinates */
+  readonly minR: number
+  readonly maxR: number
+  readonly minC: number
+  readonly maxC: number
+  /** Color palette index 0..3 */
+  readonly colorIndex: number
+}
+
+const REF_PALETTE_SIZE = 4
+
+/**
+ * Extracts all A1 cell and range references from a formula (e.g. `=SOMASE(D4:D7;"Entrada";E4:E7)`
+ * or `=E9-E10` or `=SOMA($B$2:$B$10)`), ignoring string literals and function names like `LOG10(`.
+ */
+export function parseFormulaReferences(formula: string): FormulaReferenceSpan[] {
+  if (!formula || !formula.trimStart().startsWith('=')) return []
+
+  // Mask out double-quoted string literals with spaces of identical length so indices stay exact
+  let masked = ''
+  let inQuotes = false
+  for (let i = 0; i < formula.length; i++) {
+    const ch = formula[i]!
+    if (ch === '"') {
+      inQuotes = !inQuotes
+      masked += ' '
+    } else {
+      masked += inQuotes ? ' ' : ch
+    }
+  }
+
+  const results: FormulaReferenceSpan[] = []
+  const colorByKey = new Map<string, number>()
+  let nextColor = 0
+
+  // Matches A1 or A1:B5 (with optional $ markers), or Col:Col (B:B), or Row:Row (4:4)
+  const re =
+    /(\$?[A-Za-z]{1,3}\$?[1-9]\d*)(?::(\$?[A-Za-z]{1,3}\$?[1-9]\d*))?|(\$?[A-Za-z]{1,3}):(\$?[A-Za-z]{1,3})|(\$?[1-9]\d*):(\$?[1-9]\d*)/g
+
+  let m: RegExpExecArray | null
+  while ((m = re.exec(masked)) !== null) {
+    const token = m[0]
+    const start = m.index
+    const end = start + token.length
+    const prevCh = start > 0 ? masked[start - 1]! : ''
+    const nextCh = end < masked.length ? masked[end]! : ''
+
+    // Skip if embedded inside an identifier/sheet prefix or followed by '(' (function call like LOG10()
+    if (/[A-Za-z0-9_.]/.test(prevCh)) continue
+    if (/[A-Za-z0-9_(]/.test(nextCh)) continue
+    // Ignore sheet-qualified prefix before '!' for foreign sheets; local refs have no '!' after
+    if (nextCh === '!') continue
+
+    let minR = 0
+    let maxR = 0
+    let minC = 0
+    let maxC = 0
+
+    if (m[1]) {
+      const p1 = /^\$?([A-Za-z]{1,3})\$?([1-9]\d*)$/.exec(m[1])
+      if (!p1) continue
+      const c1 = lettersToColumnIndex(p1[1]!)
+      const r1 = Number(p1[2]) - 1
+      if (c1 < 0 || c1 > 16383 || r1 < 0) continue
+      if (m[2]) {
+        const p2 = /^\$?([A-Za-z]{1,3})\$?([1-9]\d*)$/.exec(m[2])
+        if (!p2) continue
+        const c2 = lettersToColumnIndex(p2[1]!)
+        const r2 = Number(p2[2]) - 1
+        if (c2 < 0 || c2 > 16383 || r2 < 0) continue
+        minC = Math.min(c1, c2)
+        maxC = Math.max(c1, c2)
+        minR = Math.min(r1, r2)
+        maxR = Math.max(r1, r2)
+      } else {
+        minC = maxC = c1
+        minR = maxR = r1
+      }
+    } else if (m[3] && m[4]) {
+      const c1 = lettersToColumnIndex(m[3])
+      const c2 = lettersToColumnIndex(m[4])
+      if (c1 < 0 || c2 < 0 || c1 > 16383 || c2 > 16383) continue
+      minC = Math.min(c1, c2)
+      maxC = Math.max(c1, c2)
+      minR = 0
+      maxR = 9999
+    } else if (m[5] && m[6]) {
+      const r1 = Number(m[5].replace(/\$/g, '')) - 1
+      const r2 = Number(m[6].replace(/\$/g, '')) - 1
+      if (r1 < 0 || r2 < 0) continue
+      minR = Math.min(r1, r2)
+      maxR = Math.max(r1, r2)
+      minC = 0
+      maxC = 9999
+    } else {
+      continue
+    }
+
+    const normKey = `${minR}:${minC}:${maxR}:${maxC}`
+    let colorIndex = colorByKey.get(normKey)
+    if (colorIndex === undefined) {
+      colorIndex = nextColor % REF_PALETTE_SIZE
+      nextColor++
+      colorByKey.set(normKey, colorIndex)
+    }
+
+    results.push({
+      token: formula.slice(start, end),
+      start,
+      end,
+      minR,
+      maxR,
+      minC,
+      maxC,
+      colorIndex,
+    })
+  }
+
+  return results
+}
+
+/** Shifts relative A1 references for Auto-Fill / Copy-Paste while respecting `$` locks. */
+export function shiftFormulaForFill(formula: string, rowDelta: number, colDelta: number): string {
+  if (!formula.trimStart().startsWith('=') || (rowDelta === 0 && colDelta === 0)) return formula
+
+  // Split preserving double-quoted string literals untouched
+  const parts: { text: string; quoted: boolean }[] = []
+  let cur = ''
+  let inQuotes = false
+  for (let i = 0; i < formula.length; i++) {
+    const ch = formula[i]!
+    if (ch === '"') {
+      if (inQuotes) {
+        cur += ch
+        parts.push({ text: cur, quoted: true })
+        cur = ''
+        inQuotes = false
+      } else {
+        if (cur) parts.push({ text: cur, quoted: false })
+        cur = '"'
+        inQuotes = true
+      }
+    } else {
+      cur += ch
+    }
+  }
+  if (cur) parts.push({ text: cur, quoted: inQuotes })
+
+  const shiftSingle = (colDollar: string, colLetters: string, rowDollar: string, rowDigits: string): string => {
+    const origC = lettersToColumnIndex(colLetters)
+    const origR = Number(rowDigits) - 1
+    const nextC = colDollar ? origC : Math.max(0, origC + colDelta)
+    const nextR = rowDollar ? origR : Math.max(0, origR + rowDelta)
+    return `${colDollar}${columnIndexToLetters(nextC)}${rowDollar}${nextR + 1}`
+  }
+
+  return parts
+    .map((part) => {
+      if (part.quoted) return part.text
+      return part.text.replace(
+        /(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d*)/g,
+        (match, cDollar: string, cLet: string, rDollar: string, rDig: string, offset: number, full: string) => {
+          const prev = offset > 0 ? full[offset - 1]! : ''
+          const next = offset + match.length < full.length ? full[offset + match.length]! : ''
+          if (/[A-Za-z0-9_.]/.test(prev) || /[A-Za-z0-9_(]/.test(next)) return match
+          return shiftSingle(cDollar, cLet, rDollar, rDig)
+        },
+      )
+    })
+    .join('')
+}
+
+/**
+ * Rewrites A1 references inside `[blockStart .. blockEnd]` (0-based inclusive) when a row or column
+ * is inserted (`delta = +1`) or deleted (`delta = -1`) at `atIndex` (0-based sheet coordinate).
+ */
+export function shiftBlockFormulaRefs(
+  formula: string,
+  axis: 'row' | 'col',
+  atIndex: number,
+  blockEnd: number,
+  delta: 1 | -1,
+): string {
+  if (!formula.trimStart().startsWith('=')) return formula
+  const parts: { text: string; quoted: boolean }[] = []
+  let cur = ''
+  let inQuotes = false
+  for (let i = 0; i < formula.length; i++) {
+    const ch = formula[i]!
+    if (ch === '"') {
+      if (inQuotes) {
+        cur += ch
+        parts.push({ text: cur, quoted: true })
+        cur = ''
+        inQuotes = false
+      } else {
+        if (cur) parts.push({ text: cur, quoted: false })
+        cur = '"'
+        inQuotes = true
+      }
+    } else {
+      cur += ch
+    }
+  }
+  if (cur) parts.push({ text: cur, quoted: inQuotes })
+
+  return parts
+    .map((part) => {
+      if (part.quoted) return part.text
+      return part.text.replace(
+        /(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d*)/g,
+        (match, cDollar: string, cLet: string, rDollar: string, rDig: string, offset: number, full: string) => {
+          const prev = offset > 0 ? full[offset - 1]! : ''
+          const next = offset + match.length < full.length ? full[offset + match.length]! : ''
+          if (/[A-Za-z0-9_.]/.test(prev) || /[A-Za-z0-9_(]/.test(next)) return match
+          let colIdx = lettersToColumnIndex(cLet)
+          let rowIdx = Number(rDig) - 1
+          if (axis === 'row') {
+            if (rowIdx >= atIndex && rowIdx <= blockEnd) {
+              if (delta === -1 && rowIdx === atIndex) return '#REF!'
+              rowIdx = Math.max(0, rowIdx + delta)
+            }
+          } else {
+            if (colIdx >= atIndex && colIdx <= blockEnd) {
+              if (delta === -1 && colIdx === atIndex) return '#REF!'
+              colIdx = Math.max(0, colIdx + delta)
+            }
+          }
+          return `${cDollar}${columnIndexToLetters(colIdx)}${rDollar}${rowIdx + 1}`
+        },
+      )
+    })
+    .join('')
+}
+
+/** Parses Brazilian & standard numeric inputs (`1.250,50`, `12,50`, `15%`, `R$ 420,00`) cleanly. */
+export function parseSpreadsheetInput(
+  rawInput: string,
+):
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'formula'; readonly formula: string }
+  | { readonly kind: 'number'; readonly value: number; readonly percent?: boolean }
+  | { readonly kind: 'text'; readonly value: string } {
+  const trimmed = rawInput.trim()
+  if (trimmed === '') return { kind: 'empty' }
+  if (rawInput.startsWith("'")) return { kind: 'text', value: rawInput.slice(1) }
+  if (trimmed.startsWith('=')) return { kind: 'formula', formula: trimmed }
+
+  // Percentage (e.g. 15%, 12,5%, -3.4%)
+  const pctMatch = /^([+-]?\d+(?:[.,]\d+)?)\s*%$/.exec(trimmed)
+  if (pctMatch) {
+    const n = Number(pctMatch[1]!.replace(',', '.'))
+    if (Number.isFinite(n)) return { kind: 'number', value: n / 100, percent: true }
+  }
+
+  // Strip optional R$ currency prefix
+  const uncur = trimmed.replace(/^([+-]?)\s*R\$\s*/i, '$1')
+
+  // Brazilian thousands dot + decimal comma: 1.250,50 or -12.345.678,9
+  if (/^[+-]?\d{1,3}(?:\.\d{3})+,\d+$/.test(uncur)) {
+    const n = Number(uncur.replace(/\./g, '').replace(',', '.'))
+    if (Number.isFinite(n)) return { kind: 'number', value: n }
+  }
+
+  // Brazilian thousands dot without decimals: 1.250 or 12.000
+  if (/^[+-]?\d{1,3}(?:\.\d{3})+$/.test(uncur)) {
+    const n = Number(uncur.replace(/\./g, ''))
+    if (Number.isFinite(n)) return { kind: 'number', value: n }
+  }
+
+  // Plain integer or single decimal separator (comma or dot): 12,50 / 12.50 / 4500
+  if (/^[+-]?\d+(?:[.,]\d+)?$/.test(uncur)) {
+    const n = Number(uncur.replace(',', '.'))
+    if (Number.isFinite(n)) return { kind: 'number', value: n }
+  }
+
+  return { kind: 'text', value: rawInput }
+}
+
+function parseDisplayNumber(val: string): number | null {
+  const parsed = parseSpreadsheetInput(val)
+  if (parsed.kind === 'number') return parsed.percent ? parsed.value * 100 : parsed.value
+  return null
+}
+
+/** Smart Auto-Fill value generator for a 1D slice along the fill direction. */
+export function computeAutoFillEntry(
+  sourceSlice: readonly NumbersCellData[],
+  targetOffsetFromEnd: number,
+  direction: 1 | -1,
+  isVertical: boolean,
+): string {
+  const len = sourceSlice.length
+  if (len === 0) return ''
+
+  const idx =
+    direction === 1
+      ? targetOffsetFromEnd % len
+      : ((len - 1 - (targetOffsetFromEnd % len)) % len + len) % len
+  const src = sourceSlice[idx]!
+
+  // 1. Formula: shift relative references from source cell to target cell
+  if (src.formula) {
+    const dist =
+      direction === 1 ? len - idx + targetOffsetFromEnd : -(idx + 1 + targetOffsetFromEnd)
+    return shiftFormulaForFill(src.formula, isVertical ? dist : 0, isVertical ? 0 : dist)
+  }
+
+  // 2. Multi-cell linear numeric progression (e.g. [1, 2] -> 3, 4, 5 or [10, 20] -> 30, 40)
+  if (len >= 2) {
+    const nums = sourceSlice.map((c) => parseDisplayNumber(c.value))
+    if (nums.every((n): n is number => n !== null)) {
+      const step = nums[1]! - nums[0]!
+      const isLinear = nums.every((n, i) => i === 0 || Math.abs(n - nums[i - 1]! - step) < 1e-6)
+      if (isLinear) {
+        const nextVal =
+          direction === 1
+            ? nums[len - 1]! + step * (targetOffsetFromEnd + 1)
+            : nums[0]! - step * (targetOffsetFromEnd + 1)
+        return Number.isInteger(nextVal) ? String(nextVal) : String(Number(nextVal.toFixed(6))).replace('.', ',')
+      }
+    }
+  }
+
+  // 3. Text + trailing integer series (e.g. "Item 1" -> "Item 2", "Mês 1" -> "Mês 2")
+  const textNum = /^(.*?\D)(\d+)$/.exec(src.value.trim())
+  if (textNum) {
+    const prefix = textNum[1]!
+    const digits = textNum[2]!
+    const baseNum = Number(digits)
+    const stepCount = Math.floor(targetOffsetFromEnd / len) + 1
+    const nextNum = Math.max(0, baseNum + direction * stepCount)
+    const padded = String(nextNum).padStart(digits.length, '0')
+    return `${prefix}${padded}`
+  }
+
+  // 4. Plain copy
+  return src.value
 }
 
 const STORAGE_PREFIX = 'suiteperfect-numbers-layout:'
@@ -274,15 +641,25 @@ interface HeaderContextMenu {
   readonly y: number
 }
 
+interface FillPreviewState {
+  readonly tableId: string
+  readonly minR: number
+  readonly maxR: number
+  readonly minC: number
+  readonly maxC: number
+}
+
 interface NumbersCanvasProps {
   readonly bridge: NumbersSheetBridge
   readonly ptBrFormulas: boolean
+  readonly showFormulas?: boolean
   readonly onExitNumbersMode: () => void
 }
 
 export function NumbersCanvas({
   bridge,
   ptBrFormulas,
+  showFormulas = false,
   onExitNumbersMode,
 }: NumbersCanvasProps): React.JSX.Element {
   const sheetKey = bridge.getSheetKey()
@@ -324,18 +701,13 @@ export function NumbersCanvas({
     const c = Math.min(1, first.cols - 1)
     return { tableId: first.id, anchorR: r, anchorC: c, focusR: r, focusC: c, mode: 'range' }
   })
+  const [isDraggingSelection, setIsDraggingSelection] = useState(false)
+  const [fillPreview, setFillPreview] = useState<FillPreviewState | null>(null)
   const [headerMenu, setHeaderMenu] = useState<HeaderContextMenu | null>(null)
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
   const [editing, setEditing] = useState<EditingCellRef | null>(null)
   const [draft, setDraft] = useState('')
-  const [formulaHighlight, setFormulaHighlight] = useState<{
-    tableId: string
-    minR: number
-    maxR: number
-    minC: number
-    maxC: number
-  } | null>(null)
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null)
   const [titleDraft, setTitleDraft] = useState('')
   const [refreshTick, setRefreshTick] = useState(0)
@@ -358,8 +730,24 @@ export function NumbersCanvas({
     endPos: number
     dragging: boolean
   } | null>(null)
-  const editInputRef = useRef<HTMLInputElement | null>(null)
+  const fillDragRef = useRef<{
+    tableId: string
+    srcMinR: number
+    srcMaxR: number
+    srcMinC: number
+    srcMaxC: number
+  } | null>(null)
+
+  const cellInputRef = useRef<HTMLInputElement | null>(null)
+  const formulaBarInputRef = useRef<HTMLInputElement | null>(null)
+  const activeEditorSourceRef = useRef<'cell' | 'bar'>('cell')
   const imageInputRef = useRef<HTMLInputElement | null>(null)
+
+  const getActiveInput = useCallback((): HTMLInputElement | null => {
+    return activeEditorSourceRef.current === 'bar'
+      ? formulaBarInputRef.current
+      : cellInputRef.current
+  }, [])
 
   const focusCanvas = useCallback(() => {
     requestAnimationFrame(() => {
@@ -376,6 +764,13 @@ export function NumbersCanvas({
     setHeaderMenu(null)
     setSelectedItemId(null)
     setEditingTextId(null)
+    setFillPreview(null)
+    const first = next.tables[0]
+    if (first) {
+      const r = Math.min(1, first.rows - 1)
+      const c = Math.min(1, first.cols - 1)
+      setSelection({ tableId: first.id, anchorR: r, anchorC: c, focusR: r, focusC: c, mode: 'range' })
+    }
     setRefreshTick((n) => n + 1)
   }, [sheetKey, buildInitialState])
 
@@ -385,41 +780,19 @@ export function NumbersCanvas({
 
   useEffect(() => {
     setRefreshTick((n) => n + 1)
-  }, [ptBrFormulas])
+  }, [ptBrFormulas, showFormulas])
 
-  // Subscribe to Ribbon formatting, AutoSum, Undo/Redo, formula recalc changes in Univer
+  // Subscribe to Ribbon formatting, AutoSum, Undo/Redo, and async formula recalculation completion
   useEffect(() => {
     return bridge.subscribeChanges(() => {
       setRefreshTick((n) => n + 1)
     })
   }, [bridge])
 
-  // End mouse drag selection / formula range drag on global mouseup
-  useEffect(() => {
-    const stopDrag = (): void => {
-      dragSelectRef.current = null
-      if (formulaPickRef.current) {
-        formulaPickRef.current.dragging = false
-      }
-    }
-    window.addEventListener('mouseup', stopDrag)
-    return () => window.removeEventListener('mouseup', stopDrag)
+  const triggerRefresh = useCallback(() => {
+    setRefreshTick((n) => n + 1)
+    window.setTimeout(() => setRefreshTick((n) => n + 1), 60)
   }, [])
-
-  // Close header context menu on outside click or Escape
-  useEffect(() => {
-    if (!headerMenu) return
-    const close = (): void => setHeaderMenu(null)
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setHeaderMenu(null)
-    }
-    window.addEventListener('mousedown', close)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [headerMenu])
 
   const activeTable = useMemo(
     () => (selection ? tables.find((t) => t.id === selection.tableId) ?? null : null),
@@ -431,7 +804,7 @@ export function NumbersCanvas({
     [selection, activeTable],
   )
 
-  // Sync Numbers selection to Univer so EVERY Ribbon tool (Bold, Fill, Color, AutoSum, etc.) works!
+  // Sync Numbers selection to Univer so EVERY Ribbon tool (Bold, Fill, Color, AutoSum, Undo/Redo) works!
   useEffect(() => {
     if (!activeTable || !activeBounds) return
     bridge.syncSelection(
@@ -450,6 +823,139 @@ export function NumbersCanvas({
     }
     return map
   }, [bridge, tables, refreshTick])
+
+  const sheetTabs = useMemo(() => {
+    void refreshTick
+    return bridge.listSheets?.() ?? []
+  }, [bridge, refreshTick])
+
+  // Live parsed formula references whenever editing a formula (double-click, F2, typing, or formula bar!)
+  const liveFormulaRefs = useMemo<readonly FormulaReferenceSpan[]>(() => {
+    if (!editing) return []
+    return parseFormulaReferences(draft)
+  }, [editing, draft])
+
+  // Commit Auto-Fill drag on mouseup
+  useEffect(() => {
+    const stopDrag = (): void => {
+      if (dragSelectRef.current) {
+        dragSelectRef.current = null
+        setIsDraggingSelection(false)
+      }
+      if (formulaPickRef.current) {
+        formulaPickRef.current.dragging = false
+      }
+      if (fillDragRef.current) {
+        const fd = fillDragRef.current
+        fillDragRef.current = null
+        setFillPreview((preview) => {
+          if (preview && preview.tableId === fd.tableId) {
+            const tbl = tables.find((t) => t.id === fd.tableId)
+            const grid = tableData.get(fd.tableId)
+            if (tbl && grid) {
+              // Expand table automatically if user dragged autofill beyond table bounds
+              const neededRows = Math.max(tbl.rows, preview.maxR + 1)
+              const neededCols = Math.max(tbl.cols, preview.maxC + 1)
+              if (neededRows !== tbl.rows || neededCols !== tbl.cols) {
+                const nextDims = clampTableDimensions(neededRows, neededCols)
+                setTables((prev) =>
+                  prev.map((t) =>
+                    t.id === tbl.id ? { ...t, rows: nextDims.rows, cols: nextDims.cols } : t,
+                  ),
+                )
+              }
+
+              // Vertical fill (down or up)
+              if (preview.maxR > fd.srcMaxR) {
+                const count = preview.maxR - fd.srcMaxR
+                for (let c = fd.srcMinC; c <= fd.srcMaxC; c++) {
+                  const slice: NumbersCellData[] = []
+                  for (let r = fd.srcMinR; r <= fd.srcMaxR; r++) {
+                    slice.push(grid[r]?.[c] ?? { value: '', formula: '' })
+                  }
+                  for (let step = 0; step < count; step++) {
+                    const targetR = fd.srcMaxR + 1 + step
+                    const val = computeAutoFillEntry(slice, step, 1, true)
+                    bridge.writeCell(tbl.originRow + targetR, tbl.originCol + c, val)
+                  }
+                }
+              } else if (preview.minR < fd.srcMinR) {
+                const count = fd.srcMinR - preview.minR
+                for (let c = fd.srcMinC; c <= fd.srcMaxC; c++) {
+                  const slice: NumbersCellData[] = []
+                  for (let r = fd.srcMinR; r <= fd.srcMaxR; r++) {
+                    slice.push(grid[r]?.[c] ?? { value: '', formula: '' })
+                  }
+                  for (let step = 0; step < count; step++) {
+                    const targetR = fd.srcMinR - 1 - step
+                    const val = computeAutoFillEntry(slice, step, -1, true)
+                    bridge.writeCell(tbl.originRow + targetR, tbl.originCol + c, val)
+                  }
+                }
+              }
+
+              // Horizontal fill (right or left)
+              if (preview.maxC > fd.srcMaxC) {
+                const count = preview.maxC - fd.srcMaxC
+                for (let r = fd.srcMinR; r <= fd.srcMaxR; r++) {
+                  const slice: NumbersCellData[] = []
+                  for (let c = fd.srcMinC; c <= fd.srcMaxC; c++) {
+                    slice.push(grid[r]?.[c] ?? { value: '', formula: '' })
+                  }
+                  for (let step = 0; step < count; step++) {
+                    const targetC = fd.srcMaxC + 1 + step
+                    const val = computeAutoFillEntry(slice, step, 1, false)
+                    bridge.writeCell(tbl.originRow + r, tbl.originCol + targetC, val)
+                  }
+                }
+              } else if (preview.minC < fd.srcMinC) {
+                const count = fd.srcMinC - preview.minC
+                for (let r = fd.srcMinR; r <= fd.srcMaxR; r++) {
+                  const slice: NumbersCellData[] = []
+                  for (let c = fd.srcMinC; c <= fd.srcMaxC; c++) {
+                    slice.push(grid[r]?.[c] ?? { value: '', formula: '' })
+                  }
+                  for (let step = 0; step < count; step++) {
+                    const targetC = fd.srcMinC - 1 - step
+                    const val = computeAutoFillEntry(slice, step, -1, false)
+                    bridge.writeCell(tbl.originRow + r, tbl.originCol + targetC, val)
+                  }
+                }
+              }
+
+              setSelection({
+                tableId: tbl.id,
+                anchorR: preview.minR,
+                anchorC: preview.minC,
+                focusR: preview.maxR,
+                focusC: preview.maxC,
+                mode: 'range',
+              })
+              triggerRefresh()
+            }
+          }
+          return null
+        })
+      }
+    }
+    window.addEventListener('mouseup', stopDrag)
+    return () => window.removeEventListener('mouseup', stopDrag)
+  }, [bridge, tableData, tables, triggerRefresh])
+
+  // Close header context menu on outside click or Escape
+  useEffect(() => {
+    if (!headerMenu) return
+    const close = (): void => setHeaderMenu(null)
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setHeaderMenu(null)
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [headerMenu])
 
   const activeCellData = useMemo(() => {
     if (!selection) return { value: '', formula: '' }
@@ -472,7 +978,6 @@ export function NumbersCanvas({
     return c1 === c2 && r1 === r2 ? `${c1}${r1}` : `${c1}${r1}:${c2}${r2}`
   }, [selection, activeTable, activeBounds])
 
-  // Live summary stats when multiple numeric cells are selected
   const rangeStats = useMemo(() => {
     if (!activeTable || !activeBounds) return null
     const cellCount =
@@ -481,71 +986,99 @@ export function NumbersCanvas({
     const grid = tableData.get(activeTable.id)
     if (!grid) return null
     let sum = 0
-    let count = 0
+    let numCount = 0
+    let nonEmpty = 0
     for (let r = activeBounds.minR; r <= activeBounds.maxR; r++) {
       for (let c = activeBounds.minC; c <= activeBounds.maxC; c++) {
         const raw = grid[r]?.[c]?.value ?? ''
-        const cleaned = raw.replace(/[R$\s.]/g, '').replace(',', '.')
-        if (cleaned !== '' && /^-?\d+(\.\d+)?$/.test(cleaned)) {
-          const n = Number(cleaned)
-          if (Number.isFinite(n)) {
-            sum += n
-            count++
-          }
+        if (raw.trim() !== '') nonEmpty++
+        const n = parseDisplayNumber(raw)
+        if (n !== null) {
+          sum += n
+          numCount++
         }
       }
     }
-    if (count < 2) return null
-    const fmt = (n: number) =>
-      n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
-    return `Soma: ${fmt(sum)} · Média: ${fmt(sum / count)} · Cont: ${count}`
+    if (numCount >= 2) {
+      const fmt = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+      return `Soma: ${fmt(sum)} · Média: ${fmt(sum / numCount)} · Cont: ${numCount}`
+    }
+    if (nonEmpty >= 2) return `Cont.Valores: ${nonEmpty}`
+    return null
   }, [activeTable, activeBounds, tableData])
 
-  const triggerRefresh = useCallback(() => {
-    setRefreshTick((n) => n + 1)
-    window.setTimeout(() => setRefreshTick((n) => n + 1), 80)
-  }, [])
-
   const startEditing = useCallback(
-    (ref: EditingCellRef, seed?: string) => {
+    (
+      ref: EditingCellRef,
+      seed?: string,
+      preserveSelection = false,
+      source: 'cell' | 'bar' = 'cell',
+    ) => {
       const grid = tableData.get(ref.tableId)
       const cell = grid?.[ref.r]?.[ref.c] ?? { value: '', formula: '' }
       committingRef.current = false
       formulaPickRef.current = null
-      setFormulaHighlight(null)
+      activeEditorSourceRef.current = source
       setSelectedItemId(null)
       setHeaderMenu(null)
-      setSelection({
-        tableId: ref.tableId,
-        anchorR: ref.r,
-        anchorC: ref.c,
-        focusR: ref.r,
-        focusC: ref.c,
-        mode: 'range',
-      })
+      if (!preserveSelection) {
+        setSelection({
+          tableId: ref.tableId,
+          anchorR: ref.r,
+          anchorC: ref.c,
+          focusR: ref.r,
+          focusC: ref.c,
+          mode: 'range',
+        })
+      }
+      const initialText = seed !== undefined ? seed : cell.formula || cell.value
       setEditing(ref)
-      setDraft(seed !== undefined ? seed : cell.formula || cell.value)
+      setDraft(initialText)
       requestAnimationFrame(() => {
-        const input = editInputRef.current
+        const input = source === 'bar' ? formulaBarInputRef.current : cellInputRef.current
         if (!input) return
         input.focus()
-        if (seed === undefined) input.select()
-        else input.setSelectionRange(seed.length, seed.length)
+        if (seed === undefined) {
+          // For formulas, place caret at end so user sees all colored range highlights immediately
+          // without accidentally overwriting on arrow/click; for plain values, select all.
+          if (initialText.trimStart().startsWith('=')) {
+            input.setSelectionRange(initialText.length, initialText.length)
+          } else {
+            input.select()
+          }
+        } else {
+          input.setSelectionRange(seed.length, seed.length)
+        }
       })
     },
     [tableData],
   )
 
   const commitEdit = useCallback(
-    (ref: EditingCellRef | null, text: string, restoreCanvasFocus = false) => {
+    (
+      ref: EditingCellRef | null,
+      text: string,
+      restoreCanvasFocus = false,
+      fillEntireSelection = false,
+    ) => {
       if (!ref || committingRef.current) return
       committingRef.current = true
       const tbl = tables.find((t) => t.id === ref.tableId)
       formulaPickRef.current = null
-      setFormulaHighlight(null)
       if (tbl) {
         const finalText = autoCloseFormulaParens(text)
-        bridge.writeCell(tbl.originRow + ref.r, tbl.originCol + ref.c, finalText)
+        if (fillEntireSelection && activeBounds && selection?.tableId === tbl.id) {
+          for (let r = activeBounds.minR; r <= activeBounds.maxR; r++) {
+            for (let c = activeBounds.minC; c <= activeBounds.maxC; c++) {
+              const cellText = finalText.trimStart().startsWith('=')
+                ? shiftFormulaForFill(finalText, r - ref.r, c - ref.c)
+                : finalText
+              bridge.writeCell(tbl.originRow + r, tbl.originCol + c, cellText)
+            }
+          }
+        } else {
+          bridge.writeCell(tbl.originRow + ref.r, tbl.originCol + ref.c, finalText)
+        }
       }
       setEditing(null)
       triggerRefresh()
@@ -554,13 +1087,12 @@ export function NumbersCanvas({
         committingRef.current = false
       })
     },
-    [bridge, focusCanvas, tables, triggerRefresh],
+    [activeBounds, bridge, focusCanvas, selection?.tableId, tables, triggerRefresh],
   )
 
   const cancelEdit = useCallback(() => {
     committingRef.current = true
     formulaPickRef.current = null
-    setFormulaHighlight(null)
     setEditing(null)
     focusCanvas()
     queueMicrotask(() => {
@@ -582,82 +1114,99 @@ export function NumbersCanvas({
     [],
   )
 
+  // Click or drag cells (or row/col headers) to insert OR replace a formula reference
   const applyFormulaPick = useCallback(
-    (table: NumbersTableModel, r: number, c: number, isDragExtend: boolean): boolean => {
+    (
+      table: NumbersTableModel,
+      r1: number,
+      c1: number,
+      r2: number,
+      c2: number,
+      isDragExtend: boolean,
+    ): boolean => {
       if (!editing) return false
       const currentDraft = draftRef.current
       if (!currentDraft.trimStart().startsWith('=')) return false
 
+      const focusBackToEditor = (caretPos: number): void => {
+        requestAnimationFrame(() => {
+          const inp = getActiveInput()
+          if (inp) {
+            inp.focus()
+            inp.setSelectionRange(caretPos, caretPos)
+          }
+        })
+      }
+
       if (isDragExtend) {
         const pick = formulaPickRef.current
         if (!pick || !pick.dragging || pick.tableId !== table.id) return false
-        const refText = formatCellRef(table, pick.anchorR, pick.anchorC, r, c)
+        const refText = formatCellRef(table, pick.anchorR, pick.anchorC, r2, c2)
         const nextDraft =
           currentDraft.slice(0, pick.startPos) + refText + currentDraft.slice(pick.endPos)
         pick.endPos = pick.startPos + refText.length
         setDraft(nextDraft)
-        setFormulaHighlight({
-          tableId: table.id,
-          minR: Math.min(pick.anchorR, r),
-          maxR: Math.max(pick.anchorR, r),
-          minC: Math.min(pick.anchorC, c),
-          maxC: Math.max(pick.anchorC, c),
-        })
-        requestAnimationFrame(() => {
-          const inp = editInputRef.current
-          if (inp) {
-            inp.focus()
-            inp.setSelectionRange(pick.endPos, pick.endPos)
-          }
-        })
+        focusBackToEditor(pick.endPos)
         return true
       }
 
-      const prevPick = formulaPickRef.current
-      const expecting = isFormulaExpectingRef(currentDraft)
-      if (!expecting && !prevPick) return false
+      const inp = getActiveInput()
+      const selStart =
+        inp && typeof inp.selectionStart === 'number' ? inp.selectionStart : currentDraft.length
+      const selEnd =
+        inp && typeof inp.selectionEnd === 'number' ? inp.selectionEnd : selStart
 
-      const refText = formatCellRef(table, r, c)
+      const prevPick = formulaPickRef.current
+      const beforeCursor = currentDraft.slice(0, selStart)
+      const expectingAtCursor = isFormulaExpectingRef(beforeCursor)
+
+      // Check if caret/selection sits inside or right at the boundary of an existing reference token!
+      const parsedRefs = parseFormulaReferences(currentDraft)
+      const touchingRef = !expectingAtCursor
+        ? parsedRefs.find(
+            (span) =>
+              (selStart >= span.start && selEnd <= span.end) ||
+              (selStart === span.end && selStart === selEnd),
+          )
+        : undefined
+
+      if (!expectingAtCursor && !prevPick && !touchingRef) return false
+
+      const refText = formatCellRef(table, r1, c1, r2, c2)
       let startPos: number
       let endPos: number
       let nextDraft: string
 
-      if (prevPick && !expecting && prevPick.endPos <= currentDraft.length) {
-        // User clicked a different cell right after picking one — swap the picked reference
+      if (prevPick && !expectingAtCursor && prevPick.endPos <= currentDraft.length) {
         startPos = prevPick.startPos
         nextDraft =
           currentDraft.slice(0, prevPick.startPos) + refText + currentDraft.slice(prevPick.endPos)
         endPos = startPos + refText.length
+      } else if (touchingRef) {
+        // Replace the existing reference under the cursor!
+        startPos = touchingRef.start
+        nextDraft =
+          currentDraft.slice(0, touchingRef.start) + refText + currentDraft.slice(touchingRef.end)
+        endPos = startPos + refText.length
       } else {
-        // Append at end (or cursor position if inside formula)
-        const inp = editInputRef.current
-        const cursor =
-          inp && typeof inp.selectionStart === 'number' ? inp.selectionStart : currentDraft.length
-        startPos = cursor
-        nextDraft = currentDraft.slice(0, cursor) + refText + currentDraft.slice(cursor)
+        startPos = selStart
+        nextDraft = currentDraft.slice(0, selStart) + refText + currentDraft.slice(selEnd)
         endPos = startPos + refText.length
       }
 
       formulaPickRef.current = {
         tableId: table.id,
-        anchorR: r,
-        anchorC: c,
+        anchorR: r1,
+        anchorC: c1,
         startPos,
         endPos,
         dragging: true,
       }
       setDraft(nextDraft)
-      setFormulaHighlight({ tableId: table.id, minR: r, maxR: r, minC: c, maxC: c })
-      requestAnimationFrame(() => {
-        const inp = editInputRef.current
-        if (inp) {
-          inp.focus()
-          inp.setSelectionRange(endPos, endPos)
-        }
-      })
+      focusBackToEditor(endPos)
       return true
     },
-    [editing, formatCellRef],
+    [editing, formatCellRef, getActiveInput],
   )
 
   const moveSelection = useCallback(
@@ -681,6 +1230,47 @@ export function NumbersCanvas({
     [],
   )
 
+  // Step anchor inside an active multi-cell selection on Enter/Tab (classic Excel/Numbers behavior!)
+  const stepAnchorInsideOrMove = useCallback(
+    (table: NumbersTableModel, axis: 'vertical' | 'horizontal', backward: boolean) => {
+      setSelection((prev) => {
+        if (!prev || prev.tableId !== table.id) return prev
+        const b = normalizeSelectionBounds(prev, table)
+        const isMulti = b.maxR > b.minR || b.maxC > b.minC
+        if (!isMulti) {
+          const dr = axis === 'vertical' ? (backward ? -1 : 1) : 0
+          const dc = axis === 'horizontal' ? (backward ? -1 : 1) : 0
+          const nr = Math.max(0, Math.min(table.rows - 1, prev.anchorR + dr))
+          const nc = Math.max(0, Math.min(table.cols - 1, prev.anchorC + dc))
+          return { tableId: table.id, anchorR: nr, anchorC: nc, focusR: nr, focusC: nc, mode: 'range' }
+        }
+        let r = prev.anchorR
+        let c = prev.anchorC
+        if (axis === 'vertical') {
+          r += backward ? -1 : 1
+          if (r > b.maxR) {
+            r = b.minR
+            c = c + 1 > b.maxC ? b.minC : c + 1
+          } else if (r < b.minR) {
+            r = b.maxR
+            c = c - 1 < b.minC ? b.maxC : c - 1
+          }
+        } else {
+          c += backward ? -1 : 1
+          if (c > b.maxC) {
+            c = b.minC
+            r = r + 1 > b.maxR ? b.minR : r + 1
+          } else if (c < b.minC) {
+            c = b.maxC
+            r = r - 1 < b.minR ? b.maxR : r - 1
+          }
+        }
+        return { ...prev, anchorR: r, anchorC: c }
+      })
+    },
+    [],
+  )
+
   const updateTable = useCallback(
     (id: string, updater: (t: NumbersTableModel) => NumbersTableModel) => {
       setTables((prev) => prev.map((t) => (t.id === id ? updater(t) : t)))
@@ -688,7 +1278,6 @@ export function NumbersCanvas({
     [],
   )
 
-  // Insert/delete rows or columns at any index inside a table
   const handleInsertRowAt = useCallback(
     (tableId: string, atRowOffset: number) => {
       const tbl = tables.find((t) => t.id === tableId)
@@ -698,7 +1287,7 @@ export function NumbersCanvas({
       bridge.insertRowInBlock(tbl.originRow, tbl.originCol, tbl.rows, tbl.cols, atRowOffset)
       updateTable(tableId, (t) => ({ ...t, rows: next.rows }))
       const r = Math.min(atRowOffset, next.rows - 1)
-      setSelection({ tableId, anchorR: r, anchorC: 0, focusR: r, focusC: 0, mode: 'row' })
+      setSelection({ tableId, anchorR: r, anchorC: 0, focusR: r, focusC: tbl.cols - 1, mode: 'row' })
       setHeaderMenu(null)
       triggerRefresh()
     },
@@ -713,7 +1302,7 @@ export function NumbersCanvas({
       bridge.deleteRowInBlock(tbl.originRow, tbl.originCol, tbl.rows, tbl.cols, atRowOffset)
       updateTable(tableId, (t) => ({ ...t, rows: next.rows }))
       const r = Math.min(atRowOffset, next.rows - 1)
-      setSelection({ tableId, anchorR: r, anchorC: 0, focusR: r, focusC: 0, mode: 'row' })
+      setSelection({ tableId, anchorR: r, anchorC: 0, focusR: r, focusC: tbl.cols - 1, mode: 'row' })
       setHeaderMenu(null)
       triggerRefresh()
     },
@@ -729,7 +1318,7 @@ export function NumbersCanvas({
       bridge.insertColInBlock(tbl.originRow, tbl.originCol, tbl.rows, tbl.cols, atColOffset)
       updateTable(tableId, (t) => ({ ...t, cols: next.cols }))
       const c = Math.min(atColOffset, next.cols - 1)
-      setSelection({ tableId, anchorR: 0, anchorC: c, focusR: 0, focusC: c, mode: 'col' })
+      setSelection({ tableId, anchorR: 0, anchorC: c, focusR: tbl.rows - 1, focusC: c, mode: 'col' })
       setHeaderMenu(null)
       triggerRefresh()
     },
@@ -744,14 +1333,13 @@ export function NumbersCanvas({
       bridge.deleteColInBlock(tbl.originRow, tbl.originCol, tbl.rows, tbl.cols, atColOffset)
       updateTable(tableId, (t) => ({ ...t, cols: next.cols }))
       const c = Math.min(atColOffset, next.cols - 1)
-      setSelection({ tableId, anchorR: 0, anchorC: c, focusR: 0, focusC: c, mode: 'col' })
+      setSelection({ tableId, anchorR: 0, anchorC: c, focusR: tbl.rows - 1, focusC: c, mode: 'col' })
       setHeaderMenu(null)
       triggerRefresh()
     },
     [bridge, tables, triggerRefresh, updateTable],
   )
 
-  // Column width & Row height resize handlers
   const startResizeColumn = useCallback(
     (table: NumbersTableModel, colOffset: number, e: React.MouseEvent) => {
       e.preventDefault()
@@ -784,7 +1372,8 @@ export function NumbersCanvas({
       let maxChars = 6
       if (grid) {
         for (let r = 0; r < table.rows; r++) {
-          const text = grid[r]?.[colOffset]?.value ?? ''
+          const cell = grid[r]?.[colOffset]
+          const text = (showFormulas && cell?.formula ? cell.formula : cell?.value) ?? ''
           if (text.length > maxChars) maxChars = text.length
         }
       }
@@ -795,7 +1384,7 @@ export function NumbersCanvas({
       }))
       bridge.setColumnWidth(table.originCol + colOffset, fitW)
     },
-    [bridge, tableData, updateTable],
+    [bridge, showFormulas, tableData, updateTable],
   )
 
   const startResizeRow = useCallback(
@@ -822,6 +1411,32 @@ export function NumbersCanvas({
       window.addEventListener('mouseup', onUp)
     },
     [bridge, updateTable],
+  )
+
+  const startAutoFillDrag = useCallback(
+    (
+      table: NumbersTableModel,
+      bounds: { minR: number; maxR: number; minC: number; maxC: number },
+      e: React.MouseEvent,
+    ) => {
+      e.preventDefault()
+      e.stopPropagation()
+      fillDragRef.current = {
+        tableId: table.id,
+        srcMinR: bounds.minR,
+        srcMaxR: bounds.maxR,
+        srcMinC: bounds.minC,
+        srcMaxC: bounds.maxC,
+      }
+      setFillPreview({
+        tableId: table.id,
+        minR: bounds.minR,
+        maxR: bounds.maxR,
+        minC: bounds.minC,
+        maxC: bounds.maxC,
+      })
+    },
+    [],
   )
 
   const addNewTable = useCallback(() => {
@@ -1052,7 +1667,7 @@ export function NumbersCanvas({
     [updateTable],
   )
 
-  // Copy & Paste TSV for multi-cell ranges + keyboard nav
+  // Complete spreadsheet keyboard handling (Copy, Cut, Auto-expand Paste, Select All, Fill Down/Right, Arrows, Enter/Tab cycling)
   const handleCanvasKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (editing || editingTitleId || editingTextId) return
@@ -1066,7 +1681,24 @@ export function NumbersCanvas({
       if (!selection || !activeTable || !activeBounds) return
 
       const mod = e.metaKey || e.ctrlKey
-      if (mod && e.key.toLowerCase() === 'c') {
+      const keyLower = e.key.toLowerCase()
+
+      // Cmd/Ctrl + A: select entire active table
+      if (mod && !e.shiftKey && !e.altKey && keyLower === 'a') {
+        e.preventDefault()
+        setSelection({
+          tableId: activeTable.id,
+          anchorR: 0,
+          anchorC: 0,
+          focusR: activeTable.rows - 1,
+          focusC: activeTable.cols - 1,
+          mode: 'range',
+        })
+        return
+      }
+
+      // Cmd/Ctrl + C or Cmd/Ctrl + X (Copy / Cut)
+      if (mod && !e.shiftKey && !e.altKey && (keyLower === 'c' || keyLower === 'x')) {
         e.preventDefault()
         const grid = tableData.get(activeTable.id)
         if (!grid) return
@@ -1080,19 +1712,39 @@ export function NumbersCanvas({
           lines.push(cols.join('\t'))
         }
         void navigator.clipboard?.writeText(lines.join('\n'))
+        if (keyLower === 'x') {
+          for (let r = activeBounds.minR; r <= activeBounds.maxR; r++) {
+            for (let c = activeBounds.minC; c <= activeBounds.maxC; c++) {
+              bridge.writeCell(activeTable.originRow + r, activeTable.originCol + c, '')
+            }
+          }
+          triggerRefresh()
+        }
         return
       }
-      if (mod && e.key.toLowerCase() === 'v') {
+
+      // Cmd/Ctrl + V (Paste with auto-expand of Numbers table if pasted block exceeds current size!)
+      if (mod && !e.shiftKey && !e.altKey && keyLower === 'v') {
         e.preventDefault()
         void navigator.clipboard?.readText().then((clip) => {
           if (!clip) return
-          const rows = clip.replace(/\r\n/g, '\n').split('\n')
-          rows.forEach((line, dr) => {
+          const rawLines = clip.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+          let maxColsNeeded = activeTable.cols
+          rawLines.forEach((line) => {
+            const cols = line.split('\t')
+            maxColsNeeded = Math.max(maxColsNeeded, activeBounds.minC + cols.length)
+          })
+          const maxRowsNeeded = Math.max(activeTable.rows, activeBounds.minR + rawLines.length)
+          const expanded = clampTableDimensions(maxRowsNeeded, maxColsNeeded)
+          if (expanded.rows !== activeTable.rows || expanded.cols !== activeTable.cols) {
+            updateTable(activeTable.id, (t) => ({ ...t, rows: expanded.rows, cols: expanded.cols }))
+          }
+          rawLines.forEach((line, dr) => {
             const cols = line.split('\t')
             cols.forEach((val, dc) => {
               const targetR = activeBounds.minR + dr
               const targetC = activeBounds.minC + dc
-              if (targetR < activeTable.rows && targetC < activeTable.cols) {
+              if (targetR < expanded.rows && targetC < expanded.cols) {
                 bridge.writeCell(
                   activeTable.originRow + targetR,
                   activeTable.originCol + targetC,
@@ -1101,36 +1753,84 @@ export function NumbersCanvas({
               }
             })
           })
+          setSelection({
+            tableId: activeTable.id,
+            anchorR: activeBounds.minR,
+            anchorC: activeBounds.minC,
+            focusR: Math.min(expanded.rows - 1, activeBounds.minR + rawLines.length - 1),
+            focusC: Math.min(
+              expanded.cols - 1,
+              activeBounds.minC + (rawLines[0]?.split('\t').length ?? 1) - 1,
+            ),
+            mode: 'range',
+          })
           triggerRefresh()
         })
         return
       }
 
+      // Cmd/Ctrl + D (Fill Down)
+      if (mod && !e.shiftKey && !e.altKey && keyLower === 'd' && activeBounds.maxR > activeBounds.minR) {
+        e.preventDefault()
+        const grid = tableData.get(activeTable.id)
+        if (!grid) return
+        for (let c = activeBounds.minC; c <= activeBounds.maxC; c++) {
+          const src = grid[activeBounds.minR]?.[c] ?? { value: '', formula: '' }
+          for (let r = activeBounds.minR + 1; r <= activeBounds.maxR; r++) {
+            const val = src.formula
+              ? shiftFormulaForFill(src.formula, r - activeBounds.minR, 0)
+              : src.value
+            bridge.writeCell(activeTable.originRow + r, activeTable.originCol + c, val)
+          }
+        }
+        triggerRefresh()
+        return
+      }
+
+      // Cmd/Ctrl + R (Fill Right)
+      if (mod && !e.shiftKey && !e.altKey && keyLower === 'r' && activeBounds.maxC > activeBounds.minC) {
+        e.preventDefault()
+        const grid = tableData.get(activeTable.id)
+        if (!grid) return
+        for (let r = activeBounds.minR; r <= activeBounds.maxR; r++) {
+          const src = grid[r]?.[activeBounds.minC] ?? { value: '', formula: '' }
+          for (let c = activeBounds.minC + 1; c <= activeBounds.maxC; c++) {
+            const val = src.formula
+              ? shiftFormulaForFill(src.formula, 0, c - activeBounds.minC)
+              : src.value
+            bridge.writeCell(activeTable.originRow + r, activeTable.originCol + c, val)
+          }
+        }
+        triggerRefresh()
+        return
+      }
+
       if (e.key === 'ArrowDown') {
         e.preventDefault()
-        moveSelection(activeTable, selection.focusR + 1, selection.focusC, e.shiftKey)
+        const baseR = e.shiftKey ? selection.focusR : selection.anchorR
+        const baseC = e.shiftKey ? selection.focusC : selection.anchorC
+        moveSelection(activeTable, baseR + 1, baseC, e.shiftKey)
       } else if (e.key === 'ArrowUp') {
         e.preventDefault()
-        moveSelection(activeTable, selection.focusR - 1, selection.focusC, e.shiftKey)
-      } else if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) {
+        const baseR = e.shiftKey ? selection.focusR : selection.anchorR
+        const baseC = e.shiftKey ? selection.focusC : selection.anchorC
+        moveSelection(activeTable, baseR - 1, baseC, e.shiftKey)
+      } else if (e.key === 'ArrowRight') {
         e.preventDefault()
-        moveSelection(
-          activeTable,
-          selection.focusR,
-          selection.focusC + 1,
-          e.key === 'ArrowRight' && e.shiftKey,
-        )
-      } else if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
+        const baseR = e.shiftKey ? selection.focusR : selection.anchorR
+        const baseC = e.shiftKey ? selection.focusC : selection.anchorC
+        moveSelection(activeTable, baseR, baseC + 1, e.shiftKey)
+      } else if (e.key === 'ArrowLeft') {
         e.preventDefault()
-        moveSelection(
-          activeTable,
-          selection.focusR,
-          selection.focusC - 1,
-          e.key === 'ArrowLeft' && e.shiftKey,
-        )
+        const baseR = e.shiftKey ? selection.focusR : selection.anchorR
+        const baseC = e.shiftKey ? selection.focusC : selection.anchorC
+        moveSelection(activeTable, baseR, baseC - 1, e.shiftKey)
+      } else if (e.key === 'Tab') {
+        e.preventDefault()
+        stepAnchorInsideOrMove(activeTable, 'horizontal', e.shiftKey)
       } else if (e.key === 'Enter') {
         e.preventDefault()
-        moveSelection(activeTable, selection.anchorR + (e.shiftKey ? -1 : 1), selection.anchorC)
+        stepAnchorInsideOrMove(activeTable, 'vertical', e.shiftKey)
       } else if (e.key === 'F2') {
         e.preventDefault()
         startEditing({
@@ -1148,9 +1848,13 @@ export function NumbersCanvas({
         triggerRefresh()
       } else if (e.key.length === 1 && !mod && !e.altKey) {
         e.preventDefault()
+        const isMulti =
+          activeBounds.maxR > activeBounds.minR || activeBounds.maxC > activeBounds.minC
         startEditing(
           { tableId: activeTable.id, r: selection.anchorR, c: selection.anchorC },
           e.key,
+          isMulti,
+          'cell',
         )
       }
     },
@@ -1165,8 +1869,10 @@ export function NumbersCanvas({
       selectedItemId,
       selection,
       startEditing,
+      stepAnchorInsideOrMove,
       tableData,
       triggerRefresh,
+      updateTable,
     ],
   )
 
@@ -1276,6 +1982,7 @@ export function NumbersCanvas({
             fx
           </span>
           <input
+            ref={formulaBarInputRef}
             type="text"
             className="numbers-formula-input"
             value={formulaBarDisplay}
@@ -1285,6 +1992,7 @@ export function NumbersCanvas({
                 : 'Value or formula (e.g. =SUM(B2:B10))'
             }
             onFocus={() => {
+              activeEditorSourceRef.current = 'bar'
               if (selection && !editing) {
                 setEditing({
                   tableId: selection.tableId,
@@ -1295,35 +2003,62 @@ export function NumbersCanvas({
               }
             }}
             onChange={(e) => {
+              activeEditorSourceRef.current = 'bar'
               formulaPickRef.current = null
-              setFormulaHighlight(null)
               setDraft(e.target.value)
             }}
             onKeyDown={(e) => {
               e.stopPropagation()
               if (e.key === 'Enter' && selection) {
                 e.preventDefault()
+                const fillAll = e.metaKey || e.ctrlKey
+                commitEdit(
+                  { tableId: selection.tableId, r: selection.anchorR, c: selection.anchorC },
+                  draft,
+                  true,
+                  fillAll,
+                )
+                if (activeTable && !fillAll) {
+                  stepAnchorInsideOrMove(activeTable, 'vertical', e.shiftKey)
+                }
+              } else if (e.key === 'Tab' && selection && activeTable) {
+                e.preventDefault()
                 commitEdit(
                   { tableId: selection.tableId, r: selection.anchorR, c: selection.anchorC },
                   draft,
                   true,
                 )
-                if (activeTable) {
-                  moveSelection(
-                    activeTable,
-                    selection.anchorR + (e.shiftKey ? -1 : 1),
-                    selection.anchorC,
-                  )
-                }
+                stepAnchorInsideOrMove(activeTable, 'horizontal', e.shiftKey)
               } else if (e.key === 'Escape') {
                 e.preventDefault()
                 cancelEdit()
               }
             }}
             onBlur={() => {
-              if (editing && !formulaPickRef.current) commitEdit(editing, draft)
+              if (
+                editing &&
+                activeEditorSourceRef.current === 'bar' &&
+                !formulaPickRef.current?.dragging
+              ) {
+                commitEdit(editing, draft)
+              }
             }}
           />
+
+          {/* Live colored formula reference chips matching the highlighted cells on the grid */}
+          {editing && liveFormulaRefs.length > 0 && (
+            <div className="numbers-formula-chips" aria-label="Intervalos referenciados na fórmula">
+              {liveFormulaRefs.map((ref, idx) => (
+                <span
+                  key={`${ref.start}-${idx}`}
+                  className={`numbers-ref-chip ref-color-${ref.colorIndex}`}
+                  title={`Referência ${ref.token}`}
+                >
+                  {ref.token}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <div className="numbers-toolbar-right">
           {rangeStats && <span className="numbers-sync-hint">{rangeStats}</span>}
@@ -1362,6 +2097,7 @@ export function NumbersCanvas({
               style={{ left: item.x, top: item.y, width: item.width }}
               onMouseDown={(e) => {
                 e.stopPropagation()
+                if (editing) commitEdit(editing, draft)
                 setSelection(null)
                 setHeaderMenu(null)
                 setSelectedItemId(item.id)
@@ -1468,6 +2204,7 @@ export function NumbersCanvas({
               style={{ left: img.x, top: img.y, width: img.width, height: img.height }}
               onMouseDown={(e) => {
                 e.stopPropagation()
+                if (editing) commitEdit(editing, draft)
                 setSelection(null)
                 setHeaderMenu(null)
                 setEditingTextId(null)
@@ -1546,8 +2283,18 @@ export function NumbersCanvas({
                         onMouseDown={(e) => {
                           if (e.button !== 0) return
                           e.stopPropagation()
-                          if (editing) commitEdit(editing, draft)
                           setHeaderMenu(null)
+                          // Clicking a column header while typing a formula picks the whole column in this table!
+                          if (editing && draftRef.current.trimStart().startsWith('=')) {
+                            const startR = table.rows > 1 ? 1 : 0
+                            if (applyFormulaPick(table, startR, c, table.rows - 1, c, false)) {
+                              e.preventDefault()
+                              return
+                            }
+                          }
+                          if (editing) commitEdit(editing, draft)
+                          e.preventDefault()
+                          canvasShellRef.current?.focus({ preventScroll: true })
                           if (e.shiftKey && isTableActive && selection) {
                             setSelection({
                               tableId: table.id,
@@ -1572,6 +2319,7 @@ export function NumbersCanvas({
                               anchorR: 0,
                               anchorC: c,
                             }
+                            setIsDraggingSelection(true)
                           }
                         }}
                         onMouseEnter={() => {
@@ -1700,8 +2448,17 @@ export function NumbersCanvas({
                         onMouseDown={(e) => {
                           if (e.button !== 0) return
                           e.stopPropagation()
-                          if (editing) commitEdit(editing, draft)
                           setHeaderMenu(null)
+                          if (editing && draftRef.current.trimStart().startsWith('=')) {
+                            const startC = table.cols > 1 ? 1 : 0
+                            if (applyFormulaPick(table, r, startC, r, table.cols - 1, false)) {
+                              e.preventDefault()
+                              return
+                            }
+                          }
+                          if (editing) commitEdit(editing, draft)
+                          e.preventDefault()
+                          canvasShellRef.current?.focus({ preventScroll: true })
                           if (e.shiftKey && isTableActive && selection) {
                             setSelection({
                               tableId: table.id,
@@ -1726,6 +2483,7 @@ export function NumbersCanvas({
                               anchorR: r,
                               anchorC: 0,
                             }
+                            setIsDraggingSelection(true)
                           }
                         }}
                         onMouseEnter={() => {
@@ -1779,29 +2537,82 @@ export function NumbersCanvas({
                       <div key={r} className="numbers-grid-row" role="row">
                         {Array.from({ length: table.cols }, (_, c) => {
                           const cell = grid[r]?.[c] ?? { value: '', formula: '' }
+                          const sheetR = table.originRow + r
+                          const sheetC = table.originCol + c
+
+                          // Unified selection bounds & perimeter edges
                           const inRange =
                             tblBounds !== null &&
                             r >= tblBounds.minR &&
                             r <= tblBounds.maxR &&
                             c >= tblBounds.minC &&
                             c <= tblBounds.maxC
-                          const isSingleAnchor =
+                          const isAnchorCell =
                             isTableActive &&
-                            selection?.mode === 'range' &&
-                            selection.anchorR === r &&
-                            selection.anchorC === c
+                            selection !== null &&
+                            (selection.mode === 'range'
+                              ? selection.anchorR === r && selection.anchorC === c
+                              : selection.mode === 'row'
+                                ? selection.anchorR === r && c === 0
+                                : r === 0 && selection.anchorC === c)
                           const isMultiSelection =
                             tblBounds !== null &&
                             (tblBounds.maxR > tblBounds.minR || tblBounds.maxC > tblBounds.minC)
+                          const selTop = inRange && tblBounds !== null && r === tblBounds.minR
+                          const selBottom = inRange && tblBounds !== null && r === tblBounds.maxR
+                          const selLeft = inRange && tblBounds !== null && c === tblBounds.minC
+                          const selRight = inRange && tblBounds !== null && c === tblBounds.maxC
+                          const showFillHandle =
+                            !editing &&
+                            inRange &&
+                            tblBounds !== null &&
+                            r === tblBounds.maxR &&
+                            c === tblBounds.maxC
+                          const showDragDimensionBadge =
+                            isDraggingSelection &&
+                            isMultiSelection &&
+                            tblBounds !== null &&
+                            r === tblBounds.maxR &&
+                            c === tblBounds.maxC
+
+                          // Auto-fill drag preview highlight
+                          const inFillPreview =
+                            fillPreview !== null &&
+                            fillPreview.tableId === table.id &&
+                            r >= fillPreview.minR &&
+                            r <= fillPreview.maxR &&
+                            c >= fillPreview.minC &&
+                            c <= fillPreview.maxC &&
+                            !inRange
+
+                          // Live formula reference highlight (from double-clicking, F2, formula bar, or picking!)
+                          const matchedRef =
+                            liveFormulaRefs.length > 0
+                              ? liveFormulaRefs.find(
+                                  (span) =>
+                                    sheetR >= span.minR &&
+                                    sheetR <= span.maxR &&
+                                    sheetC >= span.minC &&
+                                    sheetC <= span.maxC,
+                                )
+                              : undefined
+                          const refMinLocalR = matchedRef
+                            ? Math.max(0, matchedRef.minR - table.originRow)
+                            : -1
+                          const refMaxLocalR = matchedRef
+                            ? Math.min(table.rows - 1, matchedRef.maxR - table.originRow)
+                            : -1
+                          const refMinLocalC = matchedRef
+                            ? Math.max(0, matchedRef.minC - table.originCol)
+                            : -1
+                          const refMaxLocalC = matchedRef
+                            ? Math.min(table.cols - 1, matchedRef.maxC - table.originCol)
+                            : -1
+                          const isRefTopLeft =
+                            matchedRef !== undefined && r === refMinLocalR && c === refMinLocalC
+
                           const isEditingCell =
                             editing?.tableId === table.id && editing.r === r && editing.c === c
-                          const isFormulaPicked =
-                            formulaHighlight !== null &&
-                            formulaHighlight.tableId === table.id &&
-                            r >= formulaHighlight.minR &&
-                            r <= formulaHighlight.maxR &&
-                            c >= formulaHighlight.minC &&
-                            c <= formulaHighlight.maxC
                           const isHeaderRow = r === 0 && table.rows > 1
                           const isHeaderCol = c === 0 && r > 0 && table.cols > 1
 
@@ -1822,7 +2633,7 @@ export function NumbersCanvas({
                                 }
                               : {}),
                             ...(st?.color ? { color: st.color } : {}),
-                            ...(st?.bg && !inRange ? { backgroundColor: st.bg } : {}),
+                            ...(st?.bg && !inRange && !matchedRef ? { backgroundColor: st.bg } : {}),
                             ...(st?.align
                               ? {
                                   justifyContent:
@@ -1837,6 +2648,9 @@ export function NumbersCanvas({
                             ...(st?.fontSize ? { fontSize: `${st.fontSize}px` } : {}),
                           }
 
+                          const shownCellText =
+                            showFormulas && cell.formula ? cell.formula : cell.value
+
                           return (
                             <div
                               key={c}
@@ -1845,10 +2659,18 @@ export function NumbersCanvas({
                                 'numbers-cell',
                                 isHeaderRow ? 'is-header-row' : '',
                                 isHeaderCol ? 'is-header-col' : '',
-                                isSingleAnchor && !isMultiSelection ? 'is-selected' : '',
-                                inRange && isMultiSelection ? 'is-in-range' : '',
-                                inRange && isSingleAnchor && isMultiSelection ? 'is-selected' : '',
-                                isFormulaPicked ? 'is-formula-ref' : '',
+                                inRange && !isAnchorCell ? 'is-range-tint' : '',
+                                inRange && isAnchorCell && isMultiSelection ? 'is-range-anchor' : '',
+                                selTop ? 'is-sel-top' : '',
+                                selBottom ? 'is-sel-bottom' : '',
+                                selLeft ? 'is-sel-left' : '',
+                                selRight ? 'is-sel-right' : '',
+                                inFillPreview ? 'is-fill-preview' : '',
+                                matchedRef ? `is-formula-ref ref-color-${matchedRef.colorIndex}` : '',
+                                matchedRef && r === refMinLocalR ? 'is-ref-top' : '',
+                                matchedRef && r === refMaxLocalR ? 'is-ref-bottom' : '',
+                                matchedRef && c === refMinLocalC ? 'is-ref-left' : '',
+                                matchedRef && c === refMaxLocalC ? 'is-ref-right' : '',
                               ]
                                 .filter(Boolean)
                                 .join(' ')}
@@ -1857,16 +2679,16 @@ export function NumbersCanvas({
                                 if (e.button !== 0) return
                                 e.stopPropagation()
                                 setHeaderMenu(null)
-                                // Formula range picking: clicking another cell while typing `=SOMA(`
-                                // inserts its cell/range reference without committing or blurring!
+                                // Formula range picking/replacing when editing a formula in another cell (or formula bar)
                                 if (
                                   editing &&
                                   (editing.tableId !== table.id ||
                                     editing.r !== r ||
-                                    editing.c !== c) &&
+                                    editing.c !== c ||
+                                    activeEditorSourceRef.current === 'bar') &&
                                   draftRef.current.trimStart().startsWith('=')
                                 ) {
-                                  if (applyFormulaPick(table, r, c, false)) {
+                                  if (applyFormulaPick(table, r, c, r, c, false)) {
                                     e.preventDefault()
                                     return
                                   }
@@ -1907,11 +2729,49 @@ export function NumbersCanvas({
                                     anchorR: r,
                                     anchorC: c,
                                   }
+                                  setIsDraggingSelection(true)
                                 }
                               }}
                               onMouseEnter={() => {
+                                // Auto-fill drag target calculation (dominant axis: vertical vs horizontal)
+                                const fd = fillDragRef.current
+                                if (fd && fd.tableId === table.id) {
+                                  const dDown = Math.max(0, r - fd.srcMaxR)
+                                  const dUp = Math.max(0, fd.srcMinR - r)
+                                  const dRight = Math.max(0, c - fd.srcMaxC)
+                                  const dLeft = Math.max(0, fd.srcMinC - c)
+                                  const vDist = Math.max(dDown, dUp)
+                                  const hDist = Math.max(dRight, dLeft)
+                                  if (vDist >= hDist && vDist > 0) {
+                                    setFillPreview({
+                                      tableId: table.id,
+                                      minR: dUp > 0 ? r : fd.srcMinR,
+                                      maxR: dDown > 0 ? r : fd.srcMaxR,
+                                      minC: fd.srcMinC,
+                                      maxC: fd.srcMaxC,
+                                    })
+                                  } else if (hDist > 0) {
+                                    setFillPreview({
+                                      tableId: table.id,
+                                      minR: fd.srcMinR,
+                                      maxR: fd.srcMaxR,
+                                      minC: dLeft > 0 ? c : fd.srcMinC,
+                                      maxC: dRight > 0 ? c : fd.srcMaxC,
+                                    })
+                                  } else {
+                                    setFillPreview({
+                                      tableId: table.id,
+                                      minR: fd.srcMinR,
+                                      maxR: fd.srcMaxR,
+                                      minC: fd.srcMinC,
+                                      maxC: fd.srcMaxC,
+                                    })
+                                  }
+                                  return
+                                }
+
                                 if (formulaPickRef.current?.dragging) {
-                                  applyFormulaPick(table, r, c, true)
+                                  applyFormulaPick(table, r, c, r, c, true)
                                   return
                                 }
                                 const drag = dragSelectRef.current
@@ -1928,41 +2788,74 @@ export function NumbersCanvas({
                               }}
                               onDoubleClick={() => startEditing({ tableId: table.id, r, c })}
                             >
+                              {isRefTopLeft && matchedRef && (
+                                <span
+                                  className={`numbers-ref-badge ref-color-${matchedRef.colorIndex}`}
+                                  aria-hidden="true"
+                                >
+                                  {matchedRef.token.replace(/\$/g, '')}
+                                </span>
+                              )}
+
                               {isEditingCell ? (
                                 <input
-                                  ref={editInputRef}
+                                  ref={cellInputRef}
                                   type="text"
                                   className="numbers-cell-input"
                                   value={draft}
+                                  onFocus={() => {
+                                    activeEditorSourceRef.current = 'cell'
+                                  }}
                                   onMouseDown={(e) => e.stopPropagation()}
                                   onChange={(e) => {
+                                    activeEditorSourceRef.current = 'cell'
                                     formulaPickRef.current = null
-                                    setFormulaHighlight(null)
                                     setDraft(e.target.value)
                                   }}
                                   onKeyDown={(e) => {
                                     e.stopPropagation()
                                     if (e.key === 'Enter') {
                                       e.preventDefault()
-                                      commitEdit(editing, draft, true)
-                                      moveSelection(table, r + (e.shiftKey ? -1 : 1), c)
+                                      const fillAll = e.metaKey || e.ctrlKey
+                                      commitEdit(editing, draft, true, fillAll)
+                                      if (!fillAll) {
+                                        stepAnchorInsideOrMove(table, 'vertical', e.shiftKey)
+                                      }
                                     } else if (e.key === 'Tab') {
                                       e.preventDefault()
                                       commitEdit(editing, draft, true)
-                                      moveSelection(table, r, c + (e.shiftKey ? -1 : 1))
+                                      stepAnchorInsideOrMove(table, 'horizontal', e.shiftKey)
                                     } else if (e.key === 'Escape') {
                                       e.preventDefault()
                                       cancelEdit()
                                     }
                                   }}
                                   onBlur={() => {
-                                    if (!formulaPickRef.current?.dragging) {
+                                    if (
+                                      activeEditorSourceRef.current === 'cell' &&
+                                      !formulaPickRef.current?.dragging
+                                    ) {
                                       commitEdit(editing, draft)
                                     }
                                   }}
                                 />
                               ) : (
-                                <span className="numbers-cell-text">{cell.value}</span>
+                                <span className="numbers-cell-text">{shownCellText}</span>
+                              )}
+
+                              {showDragDimensionBadge && tblBounds && (
+                                <span className="numbers-selection-dim" aria-hidden="true">
+                                  {tblBounds.maxR - tblBounds.minR + 1}L ×{' '}
+                                  {tblBounds.maxC - tblBounds.minC + 1}C
+                                </span>
+                              )}
+
+                              {showFillHandle && tblBounds && (
+                                <span
+                                  className="numbers-fill-handle"
+                                  title="Arraste para autopreencher fórmulas ou séries"
+                                  onMouseDown={(e) => startAutoFillDrag(table, tblBounds, e)}
+                                />
                               )}
                             </div>
                           )
@@ -2062,6 +2955,43 @@ export function NumbersCanvas({
           </div>
         )}
       </div>
+
+      {/* Bottom Sheet Tabs bar so multi-sheet workbooks work identically to Excel/Numbers */}
+      {sheetTabs.length > 0 && (
+        <div className="numbers-sheet-tabs" role="tablist" aria-label="Abas da planilha">
+          {sheetTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={tab.active}
+              className={`numbers-sheet-tab${tab.active ? ' is-active' : ''}`}
+              onClick={() => {
+                if (editing) commitEdit(editing, draft)
+                bridge.activateSheet?.(tab.id)
+                triggerRefresh()
+              }}
+            >
+              {tab.name}
+            </button>
+          ))}
+          {bridge.addSheet && (
+            <button
+              type="button"
+              className="numbers-sheet-tab-add"
+              title="Nova aba de planilha"
+              aria-label="Nova aba"
+              onClick={() => {
+                if (editing) commitEdit(editing, draft)
+                bridge.addSheet?.()
+                triggerRefresh()
+              }}
+            >
+              +
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

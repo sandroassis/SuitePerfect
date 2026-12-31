@@ -416,7 +416,12 @@ import { installFormulaBarAutosize } from './formula-bar-autosize'
 import { installFormulaBarSurface } from './formula-bar-surface'
 import { installPtBrFormulaAutocomplete } from './ptbr-formula-autocomplete'
 import { formulaFromPtBr, formulaToPtBr, isPtBrFormulaMode } from './ptbr-formulas'
-import type { NumbersCellData, NumbersSheetBridge } from './NumbersCanvas'
+import {
+  parseSpreadsheetInput,
+  shiftBlockFormulaRefs,
+  type NumbersCellData,
+  type NumbersSheetBridge,
+} from './NumbersCanvas'
 import {
   createFunctionArgumentsHost,
   installFxButtonHook,
@@ -425,6 +430,7 @@ import {
 import {
   applyShowFormulasView,
   formulaViewSheets,
+  indexedFormulaText,
   installFormulaTextInterceptor,
   installFormulaViewInterceptor,
 } from './formula-view'
@@ -7211,6 +7217,7 @@ export function App({
           () => ({
             readBlock(startRow, startCol, rows, cols) {
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              const sheetId = sheet?.getSheetId() ?? ''
               const ptBr = isPtBrFormulaMode()
               const matrix: NumbersCellData[][] = []
               const blockRange = sheet ? sheet.getRange(startRow, startCol, rows, cols) : null
@@ -7225,13 +7232,21 @@ export function App({
                 for (let c = 0; c < cols; c++) {
                   const disp = rawDisplay?.[r]?.[c]
                   const v = disp !== undefined && disp !== null && disp !== '' ? disp : rawValues?.[r]?.[c]
-                  const f = rawFormulas?.[r]?.[c]
+                  const liveF = rawFormulas?.[r]?.[c]
+                  const harvestedF =
+                    !liveF && sheetId
+                      ? indexedFormulaText(lazyWorkbookRef.current, sheetId, startRow + r, startCol + c)
+                      : undefined
+                  const rawF =
+                    typeof liveF === 'string' && liveF.trim() !== ''
+                      ? liveF
+                      : typeof harvestedF === 'string' && harvestedF.trim() !== ''
+                        ? harvestedF
+                        : ''
+                  const normalizedF =
+                    rawF !== '' ? (rawF.trimStart().startsWith('=') ? rawF.trim() : `=${rawF.trim()}`) : ''
                   const formulaStr =
-                    typeof f === 'string' && f.startsWith('=')
-                      ? ptBr
-                        ? formulaToPtBr(f)
-                        : f
-                      : ''
+                    normalizedF !== '' ? (ptBr ? formulaToPtBr(normalizedF) : normalizedF) : ''
                   const valueStr = v === null || v === undefined ? '' : String(v)
                   const st = sheet?.getRange(startRow + r, startCol + c, 1, 1).getCellStyleData()
                   const style = st
@@ -7288,50 +7303,76 @@ export function App({
             },
             subscribeChanges(listener) {
               const api = univerRef.current?.univerAPI
-              if (!api || typeof api.onCommandExecuted !== 'function') return () => {}
+              if (!api) return () => {}
               let timer: number | null = null
-              const sub = api.onCommandExecuted((cmd) => {
-                if (cmd?.id?.includes('set-selections')) return
+              const schedule = (): void => {
                 if (timer !== null) window.clearTimeout(timer)
                 timer = window.setTimeout(() => {
                   timer = null
                   listener()
-                }, 40)
-              })
+                }, 30)
+              }
+              const subCmd =
+                typeof api.onCommandExecuted === 'function'
+                  ? api.onCommandExecuted((cmd) => {
+                      if (cmd?.id?.includes('set-selections')) return
+                      schedule()
+                    })
+                  : null
+              const formulaEngine = typeof api.getFormula === 'function' ? api.getFormula() : null
+              const subCalc =
+                formulaEngine && typeof formulaEngine.calculationEnd === 'function'
+                  ? formulaEngine.calculationEnd(() => schedule())
+                  : null
               return () => {
                 if (timer !== null) window.clearTimeout(timer)
-                sub.dispose()
+                subCmd?.dispose()
+                subCalc?.dispose()
               }
             },
             writeCell(row, col, rawInput) {
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
               if (!sheet) return
-              const trimmed = rawInput.trim()
               const range = sheet.getRange(row, col, 1, 1)
-              if (trimmed === '') {
+              const parsed = parseSpreadsheetInput(rawInput)
+              if (parsed.kind === 'empty') {
                 range.setValue('')
                 return
               }
-              if (trimmed.startsWith('=')) {
-                const canonical = isPtBrFormulaMode() ? formulaFromPtBr(trimmed) : trimmed
+              if (parsed.kind === 'formula') {
+                const canonical = isPtBrFormulaMode() ? formulaFromPtBr(parsed.formula) : parsed.formula
                 range.setValue(canonical)
                 return
               }
-              const num = Number(trimmed.replace(',', '.'))
-              if (/^-?\d+([.,]\d+)?$/.test(trimmed) && Number.isFinite(num)) {
-                range.setValue(num)
-              } else {
-                range.setValue(rawInput)
+              if (parsed.kind === 'number') {
+                range.setValue(parsed.value)
+                if (parsed.percent && typeof range.setNumberFormat === 'function') {
+                  try {
+                    range.setNumberFormat('0.##%')
+                  } catch {
+                    // non-fatal if number format fails
+                  }
+                }
+                return
               }
+              range.setValue(parsed.value)
             },
             insertRowInBlock(originRow, originCol, rows, cols, atRowOffset) {
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
               if (!sheet) return
+              const sheetId = sheet.getSheetId()
               const values = sheet.getRange(originRow, originCol, rows, cols).getValues() as unknown[][]
               const formulas = sheet.getRange(originRow, originCol, rows, cols).getFormulas() as unknown[][]
+              const atSheetRow = originRow + atRowOffset
+              const endSheetRow = originRow + rows - 1
               const pickCell = (r: number, c: number): unknown => {
-                const f = formulas?.[r]?.[c]
-                if (typeof f === 'string' && f.startsWith('=')) return f
+                const f =
+                  formulas?.[r]?.[c] ||
+                  indexedFormulaText(lazyWorkbookRef.current, sheetId, originRow + r, originCol + c)
+                if (typeof f === 'string' && f.trim() !== '') {
+                  const norm = f.trimStart().startsWith('=') ? f.trim() : `=${f.trim()}`
+                  return shiftBlockFormulaRefs(norm, 'row', atSheetRow, endSheetRow, 1)
+                }
                 const v = values?.[r]?.[c]
                 return v === null || v === undefined ? '' : v
               }
@@ -7349,11 +7390,19 @@ export function App({
             deleteRowInBlock(originRow, originCol, rows, cols, atRowOffset) {
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
               if (!sheet || rows <= 1) return
+              const sheetId = sheet.getSheetId()
               const values = sheet.getRange(originRow, originCol, rows, cols).getValues() as unknown[][]
               const formulas = sheet.getRange(originRow, originCol, rows, cols).getFormulas() as unknown[][]
+              const atSheetRow = originRow + atRowOffset
+              const endSheetRow = originRow + rows - 1
               const pickCell = (r: number, c: number): unknown => {
-                const f = formulas?.[r]?.[c]
-                if (typeof f === 'string' && f.startsWith('=')) return f
+                const f =
+                  formulas?.[r]?.[c] ||
+                  indexedFormulaText(lazyWorkbookRef.current, sheetId, originRow + r, originCol + c)
+                if (typeof f === 'string' && f.trim() !== '') {
+                  const norm = f.trimStart().startsWith('=') ? f.trim() : `=${f.trim()}`
+                  return shiftBlockFormulaRefs(norm, 'row', atSheetRow, endSheetRow, -1)
+                }
                 const v = values?.[r]?.[c]
                 return v === null || v === undefined ? '' : v
               }
@@ -7362,18 +7411,25 @@ export function App({
                 if (r === atRowOffset) continue
                 nextRows.push(Array.from({ length: cols }, (_, c) => pickCell(r, c)))
               }
-              // Clear the vacated bottom row
               nextRows.push(Array.from({ length: cols }, () => ''))
               sheet.getRange(originRow, originCol, rows, cols).setValues(nextRows as never)
             },
             insertColInBlock(originRow, originCol, rows, cols, atColOffset) {
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
               if (!sheet) return
+              const sheetId = sheet.getSheetId()
               const values = sheet.getRange(originRow, originCol, rows, cols).getValues() as unknown[][]
               const formulas = sheet.getRange(originRow, originCol, rows, cols).getFormulas() as unknown[][]
+              const atSheetCol = originCol + atColOffset
+              const endSheetCol = originCol + cols - 1
               const pickCell = (r: number, c: number): unknown => {
-                const f = formulas?.[r]?.[c]
-                if (typeof f === 'string' && f.startsWith('=')) return f
+                const f =
+                  formulas?.[r]?.[c] ||
+                  indexedFormulaText(lazyWorkbookRef.current, sheetId, originRow + r, originCol + c)
+                if (typeof f === 'string' && f.trim() !== '') {
+                  const norm = f.trimStart().startsWith('=') ? f.trim() : `=${f.trim()}`
+                  return shiftBlockFormulaRefs(norm, 'col', atSheetCol, endSheetCol, 1)
+                }
                 const v = values?.[r]?.[c]
                 return v === null || v === undefined ? '' : v
               }
@@ -7391,11 +7447,19 @@ export function App({
             deleteColInBlock(originRow, originCol, rows, cols, atColOffset) {
               const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
               if (!sheet || cols <= 1) return
+              const sheetId = sheet.getSheetId()
               const values = sheet.getRange(originRow, originCol, rows, cols).getValues() as unknown[][]
               const formulas = sheet.getRange(originRow, originCol, rows, cols).getFormulas() as unknown[][]
+              const atSheetCol = originCol + atColOffset
+              const endSheetCol = originCol + cols - 1
               const pickCell = (r: number, c: number): unknown => {
-                const f = formulas?.[r]?.[c]
-                if (typeof f === 'string' && f.startsWith('=')) return f
+                const f =
+                  formulas?.[r]?.[c] ||
+                  indexedFormulaText(lazyWorkbookRef.current, sheetId, originRow + r, originCol + c)
+                if (typeof f === 'string' && f.trim() !== '') {
+                  const norm = f.trimStart().startsWith('=') ? f.trim() : `=${f.trim()}`
+                  return shiftBlockFormulaRefs(norm, 'col', atSheetCol, endSheetCol, -1)
+                }
                 const v = values?.[r]?.[c]
                 return v === null || v === undefined ? '' : v
               }
@@ -7406,7 +7470,6 @@ export function App({
                   if (c === atColOffset) continue
                   rowArr.push(pickCell(r, c))
                 }
-                // Clear the vacated rightmost column
                 rowArr.push('')
                 nextRows.push(rowArr)
               }
@@ -7440,6 +7503,37 @@ export function App({
               const wbId = lazyWorkbookRef.current?.file.path ?? wb?.getId() ?? 'default'
               const shId = sh?.getSheetId() ?? 'sheet1'
               return `${wbId}::${shId}`
+            },
+            listSheets() {
+              const wb = univerRef.current?.univerAPI.getActiveWorkbook()
+              if (!wb) return []
+              const activeId = wb.getActiveSheet()?.getSheetId()
+              return wb
+                .getSheets()
+                .filter((sh) => !sh.isSheetHidden())
+                .map((sh) => ({
+                  id: sh.getSheetId(),
+                  name: sh.getSheetName(),
+                  active: sh.getSheetId() === activeId,
+                }))
+            },
+            activateSheet(sheetId) {
+              const wb = univerRef.current?.univerAPI.getActiveWorkbook()
+              const target = wb?.getSheetBySheetId(sheetId)
+              if (wb && target) wb.setActiveSheet(target)
+            },
+            addSheet() {
+              const wb = univerRef.current?.univerAPI.getActiveWorkbook()
+              if (!wb) return
+              const existing = new Set(wb.getSheets().map((s) => s.getSheetName()))
+              let n = wb.getSheets().length + 1
+              let name = `Planilha${n}`
+              while (existing.has(name)) {
+                n++
+                name = `Planilha${n}`
+              }
+              const created = wb.create(name, 200, 26)
+              wb.setActiveSheet(created)
             },
           }),
           [],

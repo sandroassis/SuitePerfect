@@ -67,6 +67,14 @@
    * #1f5aa8 arrows in trace-arrows.tsx) and page-break preview lines */
   --sheets-excel-blue: #1f5aa8;
   --sheets-excel-blue-bg: rgb(31 90 168 / 6%);
+  --numbers-ref-0: #2563eb;
+  --numbers-ref-0-bg: rgb(37 99 235 / 12%);
+  --numbers-ref-1: #9333ea;
+  --numbers-ref-1-bg: rgb(147 51 234 / 12%);
+  --numbers-ref-2: #d97706;
+  --numbers-ref-2-bg: rgb(217 119 6 / 12%);
+  --numbers-ref-3: #0d9488;
+  --numbers-ref-3-bg: rgb(13 148 136 / 12%);
   --sheets-el-selected: #107c41;
   --sheets-float-btn-bg: rgb(255 255 255 / 92%);
   --sheets-shape-border: #aeb4b8;
@@ -7943,7 +7951,7 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   font-size: 13px;
   color: var(--text);
   background: var(--sheets-paper);
-  overflow: hidden;
+  overflow: visible;
   cursor: cell;
 }
 
@@ -7967,22 +7975,278 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   border-right-color: var(--sheets-chart-border);
 }
 
-.numbers-cell.is-selected {
-  box-shadow: inset 0 0 0 2px var(--excel-green);
-  z-index: 2;
-}
-
-.numbers-cell.is-band-selected,
-.numbers-cell.is-in-range {
+/* Unified outer perimeter selection + anchor cell + smart autofill handle */
+.numbers-cell.is-range-tint {
   background: var(--excel-green-soft);
-  box-shadow: inset 0 0 0 1px var(--excel-green);
 }
 
-.numbers-cell.is-formula-ref {
-  background: var(--sheets-excel-blue-bg);
-  outline: 2px dashed var(--sheets-excel-blue);
+.numbers-cell.is-range-anchor {
+  background: var(--sheets-paper);
+}
+
+.numbers-cell.is-sel-top::after,
+.numbers-cell.is-sel-bottom::after,
+.numbers-cell.is-sel-left::after,
+.numbers-cell.is-sel-right::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.numbers-cell.is-sel-top {
+  box-shadow: inset 0 2px 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-bottom {
+  box-shadow: inset 0 -2px 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-left {
+  box-shadow: inset 2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-right {
+  box-shadow: inset -2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-top.is-sel-left {
+  box-shadow:
+    inset 0 2px 0 0 var(--excel-green),
+    inset 2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-top.is-sel-right {
+  box-shadow:
+    inset 0 2px 0 0 var(--excel-green),
+    inset -2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-bottom.is-sel-left {
+  box-shadow:
+    inset 0 -2px 0 0 var(--excel-green),
+    inset 2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-bottom.is-sel-right {
+  box-shadow:
+    inset 0 -2px 0 0 var(--excel-green),
+    inset -2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-top.is-sel-bottom.is-sel-left {
+  box-shadow:
+    inset 0 2px 0 0 var(--excel-green),
+    inset 0 -2px 0 0 var(--excel-green),
+    inset 2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-top.is-sel-bottom.is-sel-right {
+  box-shadow:
+    inset 0 2px 0 0 var(--excel-green),
+    inset 0 -2px 0 0 var(--excel-green),
+    inset -2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-top.is-sel-left.is-sel-right {
+  box-shadow:
+    inset 0 2px 0 0 var(--excel-green),
+    inset 2px 0 0 0 var(--excel-green),
+    inset -2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-bottom.is-sel-left.is-sel-right {
+  box-shadow:
+    inset 0 -2px 0 0 var(--excel-green),
+    inset 2px 0 0 0 var(--excel-green),
+    inset -2px 0 0 0 var(--excel-green);
+}
+
+.numbers-cell.is-sel-top.is-sel-bottom.is-sel-left.is-sel-right {
+  box-shadow: inset 0 0 0 2px var(--excel-green);
+}
+
+.numbers-fill-handle {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 9px;
+  height: 9px;
+  background: var(--excel-green);
+  border: 1.5px solid var(--sheets-paper);
+  border-radius: 2px;
+  cursor: crosshair;
+  z-index: 8;
+}
+
+.numbers-fill-handle:hover {
+  transform: scale(1.2);
+}
+
+.numbers-selection-dim {
+  position: absolute;
+  right: 4px;
+  bottom: -20px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--excel-green);
+  color: var(--sheets-on-accent);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 9;
+}
+
+.numbers-cell.is-fill-preview {
+  outline: 1.5px dashed var(--excel-green);
   outline-offset: -2px;
+  background: var(--excel-green-soft);
   z-index: 3;
+}
+
+/* Multi-color live formula range highlights + badges + toolbar chips */
+.numbers-cell.is-formula-ref {
+  --ref-ink: var(--numbers-ref-0);
+  --ref-wash: var(--numbers-ref-0-bg);
+  background: var(--ref-wash);
+  z-index: 3;
+}
+
+.numbers-cell.is-formula-ref.ref-color-1,
+.numbers-ref-badge.ref-color-1,
+.numbers-ref-chip.ref-color-1 {
+  --ref-ink: var(--numbers-ref-1);
+  --ref-wash: var(--numbers-ref-1-bg);
+}
+
+.numbers-cell.is-formula-ref.ref-color-2,
+.numbers-ref-badge.ref-color-2,
+.numbers-ref-chip.ref-color-2 {
+  --ref-ink: var(--numbers-ref-2);
+  --ref-wash: var(--numbers-ref-2-bg);
+}
+
+.numbers-cell.is-formula-ref.ref-color-3,
+.numbers-ref-badge.ref-color-3,
+.numbers-ref-chip.ref-color-3 {
+  --ref-ink: var(--numbers-ref-3);
+  --ref-wash: var(--numbers-ref-3-bg);
+}
+
+.numbers-cell.is-formula-ref.is-ref-top {
+  border-top: 2px dashed var(--ref-ink);
+}
+
+.numbers-cell.is-formula-ref.is-ref-bottom {
+  border-bottom: 2px dashed var(--ref-ink);
+}
+
+.numbers-cell.is-formula-ref.is-ref-left {
+  border-left: 2px dashed var(--ref-ink);
+}
+
+.numbers-cell.is-formula-ref.is-ref-right {
+  border-right: 2px dashed var(--ref-ink);
+}
+
+.numbers-ref-badge {
+  --ref-ink: var(--numbers-ref-0);
+  position: absolute;
+  top: -15px;
+  left: -1px;
+  padding: 0 5px;
+  height: 15px;
+  line-height: 15px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 4px 4px 4px 0;
+  background: var(--ref-ink);
+  color: var(--sheets-on-accent);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 7;
+}
+
+.numbers-formula-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 240px;
+}
+
+.numbers-ref-chip {
+  --ref-ink: var(--numbers-ref-0);
+  --ref-wash: var(--numbers-ref-0-bg);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--ref-ink);
+  background: var(--ref-wash);
+  border: 1px solid var(--ref-ink);
+  white-space: nowrap;
+}
+
+/* Bottom Sheet Tabs bar inside Numbers mode */
+.numbers-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.numbers-sheet-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.numbers-sheet-tab:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.numbers-sheet-tab.is-active {
+  background: var(--excel-green-soft);
+  border-color: var(--excel-green);
+  color: var(--excel-green-dark);
+  font-weight: 600;
+}
+
+.numbers-sheet-tab-add {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.numbers-sheet-tab-add:hover {
+  background: var(--surface-hover);
 }
 
 .numbers-context-menu {

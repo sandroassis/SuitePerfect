@@ -7249,12 +7249,46 @@ export function App({
                     normalizedF !== '' ? (ptBr ? formulaToPtBr(normalizedF) : normalizedF) : ''
                   const valueStr = v === null || v === undefined ? '' : String(v)
                   const st = sheet?.getRange(startRow + r, startCol + c, 1, 1).getCellStyleData()
+                  const cssBorder = (
+                    edge:
+                      | { s?: number | null | void; cl?: { rgb?: string | null | void } | null | void }
+                      | null
+                      | undefined
+                      | void,
+                  ): string | undefined => {
+                    if (!edge || !edge.s) return undefined
+                    const color = edge.cl?.rgb || '#000000'
+                    // Univer BorderStyleTypes: 1=THIN, 2=HAIR, 3=DOTTED, 4=DASHED, 7=DOUBLE, 8=MEDIUM, 13=THICK
+                    if (edge.s === 7) return `3px double ${color}`
+                    if (edge.s === 13) return `3px solid ${color}`
+                    if (edge.s === 8 || edge.s === 9 || edge.s === 10 || edge.s === 11 || edge.s === 12)
+                      return `2px solid ${color}`
+                    if (edge.s === 3 || edge.s === 5 || edge.s === 6) return `1px dotted ${color}`
+                    if (edge.s === 4) return `1px dashed ${color}`
+                    return `1px solid ${color}`
+                  }
+                  const bt = cssBorder(st?.bd?.t)
+                  const bb = cssBorder(st?.bd?.b)
+                  const bl = cssBorder(st?.bd?.l)
+                  const br = cssBorder(st?.bd?.r)
+                  const trAngle =
+                    typeof st?.tr?.a === 'number' && st.tr.a !== 0 ? st.tr.a : undefined
+                  const pdLeft =
+                    typeof (st?.pd as { l?: number } | null | undefined)?.l === 'number'
+                      ? (st?.pd as { l: number }).l
+                      : undefined
                   const style = st
                     ? {
+                        ...(typeof st.ff === 'string' && st.ff ? { fontFamily: st.ff } : {}),
                         ...(st.bl === 1 ? { bold: true } : {}),
                         ...(st.it === 1 ? { italic: true } : {}),
                         ...(st.ul?.s === 1 ? { underline: true } : {}),
                         ...(st.st?.s === 1 ? { strikethrough: true } : {}),
+                        ...(st.va === 3
+                          ? { valignScript: 'super' as const }
+                          : st.va === 2
+                            ? { valignScript: 'sub' as const }
+                            : {}),
                         ...(st.cl?.rgb ? { color: st.cl.rgb } : {}),
                         ...(st.bg?.rgb ? { bg: st.bg.rgb } : {}),
                         ...(st.ht === 2
@@ -7264,7 +7298,23 @@ export function App({
                             : st.ht === 1
                               ? { align: 'left' as const }
                               : {}),
-                        ...(typeof st.fs === 'number' && st.fs > 0 ? { fontSize: st.fs } : {}),
+                        ...(st.vt === 1
+                          ? { valign: 'top' as const }
+                          : st.vt === 2
+                            ? { valign: 'middle' as const }
+                            : st.vt === 3
+                              ? { valign: 'bottom' as const }
+                              : {}),
+                        ...(st.tb === 3 ? { wrap: true } : {}),
+                        ...(pdLeft && pdLeft > 0 ? { indentPx: pdLeft } : {}),
+                        ...(trAngle !== undefined ? { rotationDeg: trAngle } : {}),
+                        ...(typeof st.fs === 'number' && st.fs > 0
+                          ? { fontSize: Math.round((st.fs * 96) / 72) }
+                          : {}),
+                        ...(bt ? { borderTop: bt } : {}),
+                        ...(bb ? { borderBottom: bb } : {}),
+                        ...(bl ? { borderLeft: bl } : {}),
+                        ...(br ? { borderRight: br } : {}),
                       }
                     : undefined
                   rowArr.push({ value: valueStr, formula: formulaStr, ...(style ? { style } : {}) })
@@ -7273,12 +7323,26 @@ export function App({
               }
               return matrix
             },
+            readMerges() {
+              const rawSheet = univerRef.current?.univerAPI
+                .getActiveWorkbook()
+                ?.getActiveSheet()
+                ?.getSheet()
+              const merges = rawSheet?.getConfig().mergeData ?? []
+              return merges.map((m) => ({
+                startRow: m.startRow,
+                endRow: m.endRow,
+                startColumn: m.startColumn,
+                endColumn: m.endColumn,
+              }))
+            },
             syncSelection(startRow, startCol, numRows, numCols) {
               const wb = univerRef.current?.univerAPI.getActiveWorkbook()
               const sheet = wb?.getActiveSheet()
               if (!wb || !sheet) return
               try {
                 wb.setActiveRange(sheet.getRange(startRow, startCol, numRows, numCols))
+                refreshSelectionFormatRef.current()
               } catch {
                 // non-fatal if workbook is still initializing
               }

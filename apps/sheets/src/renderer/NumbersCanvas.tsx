@@ -1,14 +1,38 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 export interface NumbersCellStyle {
+  readonly fontFamily?: string
   readonly bold?: boolean
   readonly italic?: boolean
   readonly underline?: boolean
   readonly strikethrough?: boolean
+  readonly valignScript?: 'super' | 'sub'
   readonly color?: string
   readonly bg?: string
   readonly align?: 'left' | 'center' | 'right'
+  readonly valign?: 'top' | 'middle' | 'bottom'
+  readonly wrap?: boolean
+  readonly indentPx?: number
+  readonly rotationDeg?: number
   readonly fontSize?: number
+  readonly borderTop?: string
+  readonly borderBottom?: string
+  readonly borderLeft?: string
+  readonly borderRight?: string
+}
+
+export interface NumbersMergedSpan {
+  readonly startRow: number
+  readonly endRow: number
+  readonly startColumn: number
+  readonly endColumn: number
+}
+
+export interface NumbersLocalMerge {
+  readonly minR: number
+  readonly maxR: number
+  readonly minC: number
+  readonly maxC: number
 }
 
 export interface NumbersCellData {
@@ -74,6 +98,8 @@ export interface NumbersSheetBridge {
     rows: number,
     cols: number,
   ): NumbersCellData[][]
+  /** Read all merged cell ranges on the active worksheet (0-based sheet coords). */
+  readMerges?(): readonly NumbersMergedSpan[]
   /** Write a user-entered value or PT-BR/EN formula to a single cell (0-based). */
   writeCell(row: number, col: number, rawInput: string): void
   /** Sync the Numbers mode selection back to Univer so Ribbon tools & functions act on it. */
@@ -608,22 +634,133 @@ export interface NumbersSelection {
 export function normalizeSelectionBounds(
   sel: NumbersSelection,
   table: NumbersTableModel,
+  localMerges: readonly NumbersLocalMerge[] = [],
 ): { minR: number; maxR: number; minC: number; maxC: number } {
+  let raw: { minR: number; maxR: number; minC: number; maxC: number }
   if (sel.mode === 'row') {
     const minR = Math.max(0, Math.min(sel.anchorR, sel.focusR))
     const maxR = Math.min(table.rows - 1, Math.max(sel.anchorR, sel.focusR))
-    return { minR, maxR, minC: 0, maxC: table.cols - 1 }
-  }
-  if (sel.mode === 'col') {
+    raw = { minR, maxR, minC: 0, maxC: table.cols - 1 }
+  } else if (sel.mode === 'col') {
     const minC = Math.max(0, Math.min(sel.anchorC, sel.focusC))
     const maxC = Math.min(table.cols - 1, Math.max(sel.anchorC, sel.focusC))
-    return { minR: 0, maxR: table.rows - 1, minC, maxC }
+    raw = { minR: 0, maxR: table.rows - 1, minC, maxC }
+  } else {
+    raw = {
+      minR: Math.max(0, Math.min(sel.anchorR, sel.focusR)),
+      maxR: Math.min(table.rows - 1, Math.max(sel.anchorR, sel.focusR)),
+      minC: Math.max(0, Math.min(sel.anchorC, sel.focusC)),
+      maxC: Math.min(table.cols - 1, Math.max(sel.anchorC, sel.focusC)),
+    }
   }
+  return localMerges.length > 0 ? expandBoundsForMerges(raw, localMerges) : raw
+}
+
+/** Maps sheet-level merged ranges into a table's local 0-based coordinates. */
+export function resolveTableMerges(
+  sheetMerges: readonly NumbersMergedSpan[],
+  table: Pick<NumbersTableModel, 'originRow' | 'originCol' | 'rows' | 'cols'>,
+): NumbersLocalMerge[] {
+  if (sheetMerges.length === 0) return []
+  const tMinR = table.originRow
+  const tMaxR = table.originRow + table.rows - 1
+  const tMinC = table.originCol
+  const tMaxC = table.originCol + table.cols - 1
+  const out: NumbersLocalMerge[] = []
+  for (const m of sheetMerges) {
+    if (m.endRow < tMinR || m.startRow > tMaxR || m.endColumn < tMinC || m.startColumn > tMaxC) {
+      continue
+    }
+    const minR = Math.max(0, m.startRow - table.originRow)
+    const maxR = Math.min(table.rows - 1, m.endRow - table.originRow)
+    const minC = Math.max(0, m.startColumn - table.originCol)
+    const maxC = Math.min(table.cols - 1, m.endColumn - table.originCol)
+    if (maxR > minR || maxC > minC) {
+      out.push({ minR, maxR, minC, maxC })
+    }
+  }
+  return out
+}
+
+/** Iteratively expands a selection rectangle to absorb any partially overlapped merged cells. */
+export function expandBoundsForMerges(
+  initial: { minR: number; maxR: number; minC: number; maxC: number },
+  merges: readonly NumbersLocalMerge[],
+): { minR: number; maxR: number; minC: number; maxC: number } {
+  let { minR, maxR, minC, maxC } = initial
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const m of merges) {
+      const overlaps = m.minR <= maxR && m.maxR >= minR && m.minC <= maxC && m.maxC >= minC
+      if (!overlaps) continue
+      if (m.minR < minR || m.maxR > maxR || m.minC < minC || m.maxC > maxC) {
+        minR = Math.min(minR, m.minR)
+        maxR = Math.max(maxR, m.maxR)
+        minC = Math.min(minC, m.minC)
+        maxC = Math.max(maxC, m.maxC)
+        changed = true
+      }
+    }
+  }
+  return { minR, maxR, minC, maxC }
+}
+
+function findMergeContaining(
+  merges: readonly NumbersLocalMerge[],
+  r: number,
+  c: number,
+): NumbersLocalMerge | undefined {
+  return merges.find((m) => r >= m.minR && r <= m.maxR && c >= m.minC && c <= m.maxC)
+}
+
+function buildCellInlineStyle(
+  st: NumbersCellStyle | undefined,
+  width: number,
+  height: number,
+  shownText: string,
+): React.CSSProperties {
+  const autoRight =
+    !st?.align && shownText.trim() !== '' && parseDisplayNumber(shownText) !== null
+  const hAlign = st?.align ?? (autoRight ? 'right' : undefined)
+  const vAlign = st?.valign
   return {
-    minR: Math.max(0, Math.min(sel.anchorR, sel.focusR)),
-    maxR: Math.min(table.rows - 1, Math.max(sel.anchorR, sel.focusR)),
-    minC: Math.max(0, Math.min(sel.anchorC, sel.focusC)),
-    maxC: Math.min(table.cols - 1, Math.max(sel.anchorC, sel.focusC)),
+    width,
+    height,
+    ...(st?.fontFamily ? { fontFamily: st.fontFamily } : {}),
+    ...(st?.bold ? { fontWeight: 700 } : {}),
+    ...(st?.italic ? { fontStyle: 'italic' } : {}),
+    ...(st?.underline || st?.strikethrough
+      ? {
+          textDecoration: [
+            st.underline ? 'underline' : '',
+            st.strikethrough ? 'line-through' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        }
+      : {}),
+    ...(st?.color ? { color: st.color } : {}),
+    ...(st?.bg ? { backgroundColor: st.bg } : {}),
+    ...(hAlign
+      ? {
+          justifyContent:
+            hAlign === 'center' ? 'center' : hAlign === 'right' ? 'flex-end' : 'flex-start',
+          textAlign: hAlign,
+        }
+      : {}),
+    ...(vAlign
+      ? {
+          alignItems:
+            vAlign === 'top' ? 'flex-start' : vAlign === 'bottom' ? 'flex-end' : 'center',
+        }
+      : {}),
+    ...(st?.indentPx ? { paddingLeft: `${8 + st.indentPx}px` } : {}),
+    ...(st?.fontSize ? { fontSize: `${st.fontSize}px` } : {}),
+    ...(st?.borderTop ? { borderTop: st.borderTop } : {}),
+    ...(st?.borderBottom ? { borderBottom: st.borderBottom } : {}),
+    ...(st?.borderLeft ? { borderLeft: st.borderLeft } : {}),
+    ...(st?.borderRight ? { borderRight: st.borderRight } : {}),
   }
 }
 
@@ -634,9 +771,10 @@ interface EditingCellRef {
 }
 
 interface HeaderContextMenu {
-  readonly kind: 'row' | 'col'
+  readonly kind: 'row' | 'col' | 'cell'
   readonly tableId: string
   readonly index: number
+  readonly colIndex?: number
   readonly x: number
   readonly y: number
 }
@@ -653,6 +791,8 @@ interface NumbersCanvasProps {
   readonly bridge: NumbersSheetBridge
   readonly ptBrFormulas: boolean
   readonly showFormulas?: boolean
+  readonly zoomPercent?: number
+  readonly onDispatchCommand?: (command: string) => void
   readonly onExitNumbersMode: () => void
 }
 
@@ -660,6 +800,8 @@ export function NumbersCanvas({
   bridge,
   ptBrFormulas,
   showFormulas = false,
+  zoomPercent = 100,
+  onDispatchCommand,
   onExitNumbersMode,
 }: NumbersCanvasProps): React.JSX.Element {
   const sheetKey = bridge.getSheetKey()
@@ -794,15 +936,55 @@ export function NumbersCanvas({
     window.setTimeout(() => setRefreshTick((n) => n + 1), 60)
   }, [])
 
+  const tableMergesMap = useMemo(() => {
+    void refreshTick
+    const sheetMerges = bridge.readMerges?.() ?? []
+    const map = new Map<string, NumbersLocalMerge[]>()
+    for (const tbl of tables) {
+      map.set(tbl.id, resolveTableMerges(sheetMerges, tbl))
+    }
+    return map
+  }, [bridge, tables, refreshTick])
+
   const activeTable = useMemo(
     () => (selection ? tables.find((t) => t.id === selection.tableId) ?? null : null),
     [selection, tables],
   )
 
-  const activeBounds = useMemo(
-    () => (selection && activeTable ? normalizeSelectionBounds(selection, activeTable) : null),
-    [selection, activeTable],
+  const activeMerges = useMemo(
+    () => (activeTable ? (tableMergesMap.get(activeTable.id) ?? []) : []),
+    [activeTable, tableMergesMap],
   )
+
+  const activeBounds = useMemo(
+    () =>
+      selection && activeTable
+        ? normalizeSelectionBounds(selection, activeTable, activeMerges)
+        : null,
+    [selection, activeTable, activeMerges],
+  )
+
+  const activeSingleMerge = useMemo(() => {
+    if (!activeBounds) return undefined
+    return activeMerges.find(
+      (m) =>
+        m.minR === activeBounds.minR &&
+        m.maxR === activeBounds.maxR &&
+        m.minC === activeBounds.minC &&
+        m.maxC === activeBounds.maxC,
+    )
+  }, [activeBounds, activeMerges])
+
+  const activeHasAnyMerge = useMemo(() => {
+    if (!activeBounds) return false
+    return activeMerges.some(
+      (m) =>
+        m.minR <= activeBounds.maxR &&
+        m.maxR >= activeBounds.minR &&
+        m.minC <= activeBounds.maxC &&
+        m.maxC >= activeBounds.minC,
+    )
+  }, [activeBounds, activeMerges])
 
   // Sync Numbers selection to Univer so EVERY Ribbon tool (Bold, Fill, Color, AutoSum, Undo/Redo) works!
   useEffect(() => {
@@ -1213,9 +1395,21 @@ export function NumbersCanvas({
     (table: NumbersTableModel, r: number, c: number, extend = false) => {
       const nextR = Math.max(0, Math.min(table.rows - 1, r))
       const nextC = Math.max(0, Math.min(table.cols - 1, c))
+      const tblMerges = tableMergesMap.get(table.id) ?? []
       setSelection((prev) => {
         if (extend && prev && prev.tableId === table.id) {
           return { ...prev, focusR: nextR, focusC: nextC, mode: 'range' }
+        }
+        const hitMerge = findMergeContaining(tblMerges, nextR, nextC)
+        if (hitMerge) {
+          return {
+            tableId: table.id,
+            anchorR: hitMerge.minR,
+            anchorC: hitMerge.minC,
+            focusR: hitMerge.maxR,
+            focusC: hitMerge.maxC,
+            mode: 'range',
+          }
         }
         return {
           tableId: table.id,
@@ -1227,21 +1421,50 @@ export function NumbersCanvas({
         }
       })
     },
-    [],
+    [tableMergesMap],
   )
 
   // Step anchor inside an active multi-cell selection on Enter/Tab (classic Excel/Numbers behavior!)
   const stepAnchorInsideOrMove = useCallback(
     (table: NumbersTableModel, axis: 'vertical' | 'horizontal', backward: boolean) => {
+      const tblMerges = tableMergesMap.get(table.id) ?? []
       setSelection((prev) => {
         if (!prev || prev.tableId !== table.id) return prev
-        const b = normalizeSelectionBounds(prev, table)
-        const isMulti = b.maxR > b.minR || b.maxC > b.minC
-        if (!isMulti) {
-          const dr = axis === 'vertical' ? (backward ? -1 : 1) : 0
-          const dc = axis === 'horizontal' ? (backward ? -1 : 1) : 0
-          const nr = Math.max(0, Math.min(table.rows - 1, prev.anchorR + dr))
-          const nc = Math.max(0, Math.min(table.cols - 1, prev.anchorC + dc))
+        const b = normalizeSelectionBounds(prev, table, tblMerges)
+        const singleMerged = tblMerges.find(
+          (m) =>
+            m.minR === b.minR && m.maxR === b.maxR && m.minC === b.minC && m.maxC === b.maxC,
+        )
+        const isMultiUnmerged = !singleMerged && (b.maxR > b.minR || b.maxC > b.minC)
+        if (!isMultiUnmerged) {
+          let nr = prev.anchorR
+          let nc = prev.anchorC
+          if (axis === 'vertical') {
+            nr = singleMerged
+              ? backward
+                ? singleMerged.minR - 1
+                : singleMerged.maxR + 1
+              : prev.anchorR + (backward ? -1 : 1)
+          } else {
+            nc = singleMerged
+              ? backward
+                ? singleMerged.minC - 1
+                : singleMerged.maxC + 1
+              : prev.anchorC + (backward ? -1 : 1)
+          }
+          nr = Math.max(0, Math.min(table.rows - 1, nr))
+          nc = Math.max(0, Math.min(table.cols - 1, nc))
+          const hitMerge = findMergeContaining(tblMerges, nr, nc)
+          if (hitMerge) {
+            return {
+              tableId: table.id,
+              anchorR: hitMerge.minR,
+              anchorC: hitMerge.minC,
+              focusR: hitMerge.maxR,
+              focusC: hitMerge.maxC,
+              mode: 'range',
+            }
+          }
           return { tableId: table.id, anchorR: nr, anchorC: nc, focusR: nr, focusC: nc, mode: 'range' }
         }
         let r = prev.anchorR
@@ -1265,10 +1488,15 @@ export function NumbersCanvas({
             r = r - 1 < b.minR ? b.maxR : r - 1
           }
         }
+        const hit = findMergeContaining(tblMerges, r, c)
+        if (hit) {
+          r = hit.minR
+          c = hit.minC
+        }
         return { ...prev, anchorR: r, anchorC: c }
       })
     },
-    [],
+    [tableMergesMap],
   )
 
   const updateTable = useCallback(
@@ -1807,24 +2035,40 @@ export function NumbersCanvas({
 
       if (e.key === 'ArrowDown') {
         e.preventDefault()
-        const baseR = e.shiftKey ? selection.focusR : selection.anchorR
+        const nextR = e.shiftKey
+          ? selection.focusR + 1
+          : activeSingleMerge
+            ? activeSingleMerge.maxR + 1
+            : selection.anchorR + 1
         const baseC = e.shiftKey ? selection.focusC : selection.anchorC
-        moveSelection(activeTable, baseR + 1, baseC, e.shiftKey)
+        moveSelection(activeTable, nextR, baseC, e.shiftKey)
       } else if (e.key === 'ArrowUp') {
         e.preventDefault()
-        const baseR = e.shiftKey ? selection.focusR : selection.anchorR
+        const nextR = e.shiftKey
+          ? selection.focusR - 1
+          : activeSingleMerge
+            ? activeSingleMerge.minR - 1
+            : selection.anchorR - 1
         const baseC = e.shiftKey ? selection.focusC : selection.anchorC
-        moveSelection(activeTable, baseR - 1, baseC, e.shiftKey)
+        moveSelection(activeTable, nextR, baseC, e.shiftKey)
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
         const baseR = e.shiftKey ? selection.focusR : selection.anchorR
-        const baseC = e.shiftKey ? selection.focusC : selection.anchorC
-        moveSelection(activeTable, baseR, baseC + 1, e.shiftKey)
+        const nextC = e.shiftKey
+          ? selection.focusC + 1
+          : activeSingleMerge
+            ? activeSingleMerge.maxC + 1
+            : selection.anchorC + 1
+        moveSelection(activeTable, baseR, nextC, e.shiftKey)
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault()
         const baseR = e.shiftKey ? selection.focusR : selection.anchorR
-        const baseC = e.shiftKey ? selection.focusC : selection.anchorC
-        moveSelection(activeTable, baseR, baseC - 1, e.shiftKey)
+        const nextC = e.shiftKey
+          ? selection.focusC - 1
+          : activeSingleMerge
+            ? activeSingleMerge.minC - 1
+            : selection.anchorC - 1
+        moveSelection(activeTable, baseR, nextC, e.shiftKey)
       } else if (e.key === 'Tab') {
         e.preventDefault()
         stepAnchorInsideOrMove(activeTable, 'horizontal', e.shiftKey)
@@ -1860,6 +2104,7 @@ export function NumbersCanvas({
     },
     [
       activeBounds,
+      activeSingleMerge,
       activeTable,
       bridge,
       editing,
@@ -1916,6 +2161,28 @@ export function NumbersCanvas({
           <button type="button" className="numbers-tool-btn" onClick={organizeTables}>
             Organizar
           </button>
+
+          {onDispatchCommand &&
+            activeBounds &&
+            (activeHasAnyMerge ||
+              activeBounds.maxR > activeBounds.minR ||
+              activeBounds.maxC > activeBounds.minC) && (
+              <button
+                type="button"
+                className="numbers-tool-btn"
+                title={
+                  activeHasAnyMerge
+                    ? 'Desfazer mesclagem das células selecionadas'
+                    : 'Mesclar e centralizar as células selecionadas'
+                }
+                onClick={() => {
+                  onDispatchCommand(activeHasAnyMerge ? 'merge:unmerge' : 'merge:center')
+                  triggerRefresh()
+                }}
+              >
+                {activeHasAnyMerge ? 'Desmesclar' : 'Mesclar'}
+              </button>
+            )}
 
           {selection && activeTable && selection.mode === 'row' && (
             <>
@@ -2076,6 +2343,7 @@ export function NumbersCanvas({
       {/* Pure page canvas (no cards!) */}
       <div
         className="numbers-stage"
+        style={zoomPercent !== 100 ? ({ zoom: zoomPercent / 100 } as React.CSSProperties) : undefined}
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
             if (editing) commitEdit(editing, draft)
@@ -2241,10 +2509,23 @@ export function NumbersCanvas({
         {/* Floating Apple Numbers-style tables directly on the clean page */}
         {tables.map((table) => {
           const isTableActive = selection?.tableId === table.id
+          const localMerges = tableMergesMap.get(table.id) ?? []
           const tblBounds =
-            isTableActive && selection ? normalizeSelectionBounds(selection, table) : null
+            isTableActive && selection
+              ? normalizeSelectionBounds(selection, table, localMerges)
+              : null
+          const tblSingleMerge = tblBounds
+            ? localMerges.find(
+                (m) =>
+                  m.minR === tblBounds.minR &&
+                  m.maxR === tblBounds.maxR &&
+                  m.minC === tblBounds.minC &&
+                  m.maxC === tblBounds.maxC,
+              )
+            : undefined
           const isMultiSelection =
             tblBounds !== null &&
+            !tblSingleMerge &&
             (tblBounds.maxR > tblBounds.minR || tblBounds.maxC > tblBounds.minC)
           const grid = tableData.get(table.id) ?? []
 
@@ -2576,6 +2857,19 @@ export function NumbersCanvas({
                     return (
                       <div key={r} className="numbers-grid-row" role="row">
                         {Array.from({ length: table.cols }, (_, c) => {
+                          const coveringMerge = findMergeContaining(localMerges, r, c)
+                          if (coveringMerge) {
+                            // Covered by a merged region (rendered below as a spanning cell overlay)
+                            return (
+                              <div
+                                key={c}
+                                role="presentation"
+                                className="numbers-cell is-merge-slot"
+                                style={{ width: getColW(table, c), height: rowH }}
+                              />
+                            )
+                          }
+
                           const cell = grid[r]?.[c] ?? { value: '', formula: '' }
 
                           const inRange =
@@ -2599,40 +2893,15 @@ export function NumbersCanvas({
                           const isHeaderRow = r === 0 && table.rows > 1
                           const isHeaderCol = c === 0 && r > 0 && table.cols > 1
 
-                          const st = cell.style
-                          const inlineStyle: React.CSSProperties = {
-                            width: getColW(table, c),
-                            height: rowH,
-                            ...(st?.bold ? { fontWeight: 700 } : {}),
-                            ...(st?.italic ? { fontStyle: 'italic' } : {}),
-                            ...(st?.underline || st?.strikethrough
-                              ? {
-                                  textDecoration: [
-                                    st.underline ? 'underline' : '',
-                                    st.strikethrough ? 'line-through' : '',
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' '),
-                                }
-                              : {}),
-                            ...(st?.color ? { color: st.color } : {}),
-                            ...(st?.bg ? { backgroundColor: st.bg } : {}),
-                            ...(st?.align
-                              ? {
-                                  justifyContent:
-                                    st.align === 'center'
-                                      ? 'center'
-                                      : st.align === 'right'
-                                        ? 'flex-end'
-                                        : 'flex-start',
-                                  textAlign: st.align,
-                                }
-                              : {}),
-                            ...(st?.fontSize ? { fontSize: `${st.fontSize}px` } : {}),
-                          }
-
                           const shownCellText =
                             showFormulas && cell.formula ? cell.formula : cell.value
+                          const st = cell.style
+                          const inlineStyle = buildCellInlineStyle(
+                            st,
+                            getColW(table, c),
+                            rowH,
+                            shownCellText,
+                          )
 
                           return (
                             <div
@@ -2759,6 +3028,28 @@ export function NumbersCanvas({
                                   })
                                 }
                               }}
+                              onContextMenu={(e) => {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                if (!inRange) {
+                                  setSelection({
+                                    tableId: table.id,
+                                    anchorR: r,
+                                    anchorC: c,
+                                    focusR: r,
+                                    focusC: c,
+                                    mode: 'range',
+                                  })
+                                }
+                                setHeaderMenu({
+                                  kind: 'cell',
+                                  tableId: table.id,
+                                  index: r,
+                                  colIndex: c,
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                })
+                              }}
                               onDoubleClick={() => startEditing({ tableId: table.id, r, c })}
                             >
                               {isEditingCell ? (
@@ -2804,11 +3095,226 @@ export function NumbersCanvas({
                                   }}
                                 />
                               ) : (
-                                <span className="numbers-cell-text">{shownCellText}</span>
+                                <span
+                                  className={`numbers-cell-text${st?.wrap ? ' is-wrapped' : ''}${
+                                    st?.valignScript ? ` is-${st.valignScript}` : ''
+                                  }`}
+                                  style={
+                                    st?.rotationDeg
+                                      ? {
+                                          display: 'inline-block',
+                                          transform: `rotate(${-st.rotationDeg}deg)`,
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  {shownCellText}
+                                </span>
                               )}
                             </div>
                           )
                         })}
+                      </div>
+                    )
+                  })}
+
+                  {/* Merged cell spanning overlays */}
+                  {localMerges.map((m) => {
+                    const r = m.minR
+                    const c = m.minC
+                    const cell = grid[r]?.[c] ?? { value: '', formula: '' }
+                    const mr = rectFor(m.minR, m.minC, m.maxR, m.maxC)
+                    const inRange =
+                      tblBounds !== null &&
+                      m.minR >= tblBounds.minR &&
+                      m.maxR <= tblBounds.maxR &&
+                      m.minC >= tblBounds.minC &&
+                      m.maxC <= tblBounds.maxC
+                    const isWholeAxisMode =
+                      selection?.mode === 'row' || selection?.mode === 'col'
+                    const isMergeAnchor =
+                      isTableActive &&
+                      selection?.mode === 'range' &&
+                      selection.anchorR >= m.minR &&
+                      selection.anchorR <= m.maxR &&
+                      selection.anchorC >= m.minC &&
+                      selection.anchorC <= m.maxC
+                    const shouldTintMerge =
+                      inRange && (isWholeAxisMode || (isMultiSelection && !isMergeAnchor))
+                    const isEditingMerge =
+                      editing?.tableId === table.id && editing.r === r && editing.c === c
+                    const isHeaderRow = r === 0 && m.maxR === 0 && table.rows > 1
+
+                    const shownCellText =
+                      showFormulas && cell.formula ? cell.formula : cell.value
+                    const st = cell.style
+                    const mergedStyle: React.CSSProperties = {
+                      ...buildCellInlineStyle(st, mr.width, mr.height, shownCellText),
+                      left: mr.left,
+                      top: mr.top,
+                    }
+
+                    return (
+                      <div
+                        key={`merge-${m.minR}-${m.minC}`}
+                        role="gridcell"
+                        aria-colspan={m.maxC - m.minC + 1}
+                        aria-rowspan={m.maxR - m.minR + 1}
+                        className={[
+                          'numbers-cell',
+                          'numbers-merged-cell',
+                          isHeaderRow ? 'is-header-row' : '',
+                          m.maxC === table.cols - 1 ? 'is-at-right-edge' : '',
+                          m.maxR === table.rows - 1 ? 'is-at-bottom-edge' : '',
+                          shouldTintMerge ? 'is-range-tint' : '',
+                          inRange && isMergeAnchor && isMultiSelection ? 'is-range-anchor' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        style={mergedStyle}
+                        onMouseDown={(e) => {
+                          if (e.button !== 0) return
+                          e.stopPropagation()
+                          setHeaderMenu(null)
+                          if (
+                            editing &&
+                            (editing.tableId !== table.id ||
+                              editing.r !== r ||
+                              editing.c !== c ||
+                              activeEditorSourceRef.current === 'bar') &&
+                            draftRef.current.trimStart().startsWith('=')
+                          ) {
+                            if (applyFormulaPick(table, m.minR, m.minC, m.maxR, m.maxC, false)) {
+                              e.preventDefault()
+                              return
+                            }
+                          }
+                          if (
+                            editing &&
+                            (editing.tableId !== table.id || editing.r !== r || editing.c !== c)
+                          ) {
+                            commitEdit(editing, draft)
+                          }
+                          if (!isEditingMerge) {
+                            e.preventDefault()
+                            canvasShellRef.current?.focus({ preventScroll: true })
+                          }
+                          if (e.shiftKey && isTableActive && selection) {
+                            setSelection({
+                              tableId: table.id,
+                              anchorR: selection.anchorR,
+                              anchorC: selection.anchorC,
+                              focusR: m.maxR,
+                              focusC: m.maxC,
+                              mode: 'range',
+                            })
+                          } else {
+                            setSelection({
+                              tableId: table.id,
+                              anchorR: m.minR,
+                              anchorC: m.minC,
+                              focusR: m.maxR,
+                              focusC: m.maxC,
+                              mode: 'range',
+                            })
+                            dragSelectRef.current = {
+                              tableId: table.id,
+                              mode: 'range',
+                              anchorR: m.minR,
+                              anchorC: m.minC,
+                            }
+                            setIsDraggingSelection(true)
+                          }
+                        }}
+                        onMouseEnter={() => {
+                          if (formulaPickRef.current?.dragging) {
+                            applyFormulaPick(table, m.minR, m.minC, m.maxR, m.maxC, true)
+                            return
+                          }
+                          const drag = dragSelectRef.current
+                          if (drag && drag.tableId === table.id && drag.mode === 'range') {
+                            setSelection({
+                              tableId: table.id,
+                              anchorR: drag.anchorR,
+                              anchorC: drag.anchorC,
+                              focusR: m.maxR,
+                              focusC: m.maxC,
+                              mode: 'range',
+                            })
+                          }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          if (!inRange) {
+                            setSelection({
+                              tableId: table.id,
+                              anchorR: m.minR,
+                              anchorC: m.minC,
+                              focusR: m.maxR,
+                              focusC: m.maxC,
+                              mode: 'range',
+                            })
+                          }
+                          setHeaderMenu({
+                            kind: 'cell',
+                            tableId: table.id,
+                            index: r,
+                            colIndex: c,
+                            x: e.clientX,
+                            y: e.clientY,
+                          })
+                        }}
+                        onDoubleClick={() => startEditing({ tableId: table.id, r, c })}
+                      >
+                        {isEditingMerge ? (
+                          <input
+                            ref={cellInputRef}
+                            type="text"
+                            className="numbers-cell-input"
+                            value={draft}
+                            onFocus={() => {
+                              activeEditorSourceRef.current = 'cell'
+                            }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              activeEditorSourceRef.current = 'cell'
+                              formulaPickRef.current = null
+                              setDraft(e.target.value)
+                            }}
+                            onKeyDown={(e) => {
+                              e.stopPropagation()
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                commitEdit(editing, draft, true)
+                                stepAnchorInsideOrMove(table, 'vertical', e.shiftKey)
+                              } else if (e.key === 'Tab') {
+                                e.preventDefault()
+                                commitEdit(editing, draft, true)
+                                stepAnchorInsideOrMove(table, 'horizontal', e.shiftKey)
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault()
+                                cancelEdit()
+                              }
+                            }}
+                            onBlur={() => {
+                              if (
+                                activeEditorSourceRef.current === 'cell' &&
+                                !formulaPickRef.current?.dragging
+                              ) {
+                                commitEdit(editing, draft)
+                              }
+                            }}
+                          />
+                        ) : (
+                          <span
+                            className={`numbers-cell-text${st?.wrap ? ' is-wrapped' : ''}${
+                              st?.valignScript ? ` is-${st.valignScript}` : ''
+                            }`}
+                          >
+                            {shownCellText}
+                          </span>
+                        )}
                       </div>
                     )
                   })}
@@ -2897,14 +3403,148 @@ export function NumbersCanvas({
           )
         })}
 
-        {/* Context menu for inserting/deleting rows or columns in the middle of a table */}
+        {/* Context menu for cells, rows, and columns */}
         {headerMenu && (
           <div
             className="numbers-context-menu"
             style={{ left: headerMenu.x, top: headerMenu.y }}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            {headerMenu.kind === 'row' ? (
+            {headerMenu.kind === 'cell' ? (
+              <>
+                {onDispatchCommand &&
+                  activeBounds &&
+                  (activeHasAnyMerge ||
+                    activeBounds.maxR > activeBounds.minR ||
+                    activeBounds.maxC > activeBounds.minC) && (
+                    <>
+                      {!activeHasAnyMerge && (
+                        <>
+                          <button
+                            type="button"
+                            className="numbers-context-item"
+                            onClick={() => {
+                              setHeaderMenu(null)
+                              onDispatchCommand('merge:center')
+                              triggerRefresh()
+                            }}
+                          >
+                            Mesclar e centralizar
+                          </button>
+                          <button
+                            type="button"
+                            className="numbers-context-item"
+                            onClick={() => {
+                              setHeaderMenu(null)
+                              onDispatchCommand('merge:cells')
+                              triggerRefresh()
+                            }}
+                          >
+                            Mesclar células
+                          </button>
+                        </>
+                      )}
+                      {activeHasAnyMerge && (
+                        <button
+                          type="button"
+                          className="numbers-context-item"
+                          onClick={() => {
+                            setHeaderMenu(null)
+                            onDispatchCommand('merge:unmerge')
+                            triggerRefresh()
+                          }}
+                        >
+                          Desfazer mesclagem
+                        </button>
+                      )}
+                      <span className="numbers-context-sep" aria-hidden="true" />
+                    </>
+                  )}
+                {onDispatchCommand && (
+                  <>
+                    <button
+                      type="button"
+                      className="numbers-context-item"
+                      onClick={() => {
+                        setHeaderMenu(null)
+                        onDispatchCommand('format-cells-open')
+                      }}
+                    >
+                      Formatar células…
+                    </button>
+                    <button
+                      type="button"
+                      className="numbers-context-item"
+                      onClick={() => {
+                        setHeaderMenu(null)
+                        onDispatchCommand('insert-function-open')
+                      }}
+                    >
+                      Inserir função (fx)…
+                    </button>
+                    <span className="numbers-context-sep" aria-hidden="true" />
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="numbers-context-item"
+                  onClick={() => handleInsertRowAt(headerMenu.tableId, headerMenu.index)}
+                >
+                  Inserir linha acima
+                </button>
+                <button
+                  type="button"
+                  className="numbers-context-item"
+                  onClick={() => handleInsertRowAt(headerMenu.tableId, headerMenu.index + 1)}
+                >
+                  Inserir linha abaixo
+                </button>
+                {typeof headerMenu.colIndex === 'number' && (
+                  <>
+                    <button
+                      type="button"
+                      className="numbers-context-item"
+                      onClick={() =>
+                        handleInsertColAt(headerMenu.tableId, headerMenu.colIndex!)
+                      }
+                    >
+                      Inserir coluna antes
+                    </button>
+                    <button
+                      type="button"
+                      className="numbers-context-item"
+                      onClick={() =>
+                        handleInsertColAt(headerMenu.tableId, headerMenu.colIndex! + 1)
+                      }
+                    >
+                      Inserir coluna depois
+                    </button>
+                  </>
+                )}
+                <span className="numbers-context-sep" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="numbers-context-item is-danger"
+                  onClick={() => {
+                    setHeaderMenu(null)
+                    if (activeTable && activeBounds) {
+                      for (let r = activeBounds.minR; r <= activeBounds.maxR; r++) {
+                        for (let c = activeBounds.minC; c <= activeBounds.maxC; c++) {
+                          bridge.writeCell(
+                            activeTable.originRow + r,
+                            activeTable.originCol + c,
+                            '',
+                          )
+                        }
+                      }
+                      triggerRefresh()
+                    }
+                  }}
+                >
+                  Limpar conteúdo
+                </button>
+              </>
+            ) : headerMenu.kind === 'row' ? (
               <>
                 <button
                   type="button"

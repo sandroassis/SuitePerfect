@@ -4,12 +4,14 @@ import {
   clampTableDimensions,
   columnIndexToLetters,
   computeAutoFillEntry,
+  expandBoundsForMerges,
   isFormulaExpectingRef,
   lettersToColumnIndex,
   nextTableOriginRow,
   normalizeSelectionBounds,
   parseFormulaReferences,
   parseSpreadsheetInput,
+  resolveTableMerges,
   shiftBlockFormulaRefs,
   shiftFormulaForFill,
   type NumbersTableModel,
@@ -134,5 +136,37 @@ describe('NumbersCanvas helpers', () => {
 
     // Structural row insert shifts formula references inside the table block
     expect(shiftBlockFormulaRefs('=SUM(E4:E7)+E9', 'row', 5, 11, 1)).toBe('=SUM(E4:E8)+E10')
+  })
+
+  it('resolves sheet merges into local table coordinates and expands selections across merges', () => {
+    const tbl: NumbersTableModel = {
+      id: 't1',
+      title: 'Tabela 1',
+      x: 56,
+      y: 44,
+      originRow: 0,
+      originCol: 0,
+      rows: 10,
+      cols: 6,
+    }
+    const localMerges = resolveTableMerges(
+      [{ startRow: 1, endRow: 3, startColumn: 1, endColumn: 4 }],
+      tbl,
+    )
+    expect(localMerges).toEqual([{ minR: 1, maxR: 3, minC: 1, maxC: 4 }])
+
+    // Clicking a single cell (2, 2) inside merged B2:E4 expands selection to the whole merged cell!
+    expect(
+      normalizeSelectionBounds(
+        { tableId: 't1', anchorR: 2, anchorC: 2, focusR: 2, focusC: 2, mode: 'range' },
+        tbl,
+        localMerges,
+      ),
+    ).toEqual({ minR: 1, maxR: 3, minC: 1, maxC: 4 })
+
+    // Dragging across part of a merged cell absorbs the full merge
+    expect(
+      expandBoundsForMerges({ minR: 0, maxR: 1, minC: 0, maxC: 1 }, localMerges),
+    ).toEqual({ minR: 0, maxR: 3, minC: 0, maxC: 4 })
   })
 })

@@ -1301,12 +1301,21 @@ export function ExcelShell({
         />
         <div className="sheet-main">
           <section className="workbook-area">
-            <div id="univer-container" className="spreadsheet" />
+            <div
+              id="univer-container"
+              className="spreadsheet"
+              style={numbersMode ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
+            />
             {numbersMode && numbersBridge && (
               <NumbersCanvas
                 bridge={numbersBridge}
                 ptBrFormulas={ptBrFormulas}
                 showFormulas={showFormulas}
+                zoomPercent={zoomPercent}
+                onDispatchCommand={(cmd) => {
+                  if (cmd === 'format-cells-open') setShowFormatCells(true)
+                  else dispatchCommand(cmd)
+                }}
                 onExitNumbersMode={() => setNumbersMode(false)}
               />
             )}

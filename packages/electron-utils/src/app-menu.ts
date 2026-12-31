@@ -7,11 +7,22 @@ import { baseLang, contextMenuLabels, type ContextMenuLabels } from './context-m
 export interface AppMenuLabels extends ContextMenuLabels {
   window: string
   minimize: string
+  zoom: string
+  front: string
   closeWindow: string
   edit: string
   undo: string
   redo: string
+  pasteAndMatchStyle: string
   delete: string
+  substitutions: string
+  showSubstitutions: string
+  smartQuotes: string
+  smartDashes: string
+  textReplacement: string
+  speech: string
+  startSpeaking: string
+  stopSpeaking: string
   view: string
   reload: string
   forceReload: string
@@ -26,18 +37,52 @@ export interface AppMenuLabels extends ContextMenuLabels {
   version: string
   settings: string
   nameWithAi: string
+  services: string
+  hide: string
+  hideOthers: string
+  unhide: string
+  quit: string
 }
 
 type Labels = Omit<AppMenuLabels, keyof ContextMenuLabels>
+type MacExtraKeys =
+  | 'zoom'
+  | 'front'
+  | 'pasteAndMatchStyle'
+  | 'substitutions'
+  | 'showSubstitutions'
+  | 'smartQuotes'
+  | 'smartDashes'
+  | 'textReplacement'
+  | 'speech'
+  | 'startSpeaking'
+  | 'stopSpeaking'
+  | 'services'
+  | 'hide'
+  | 'hideOthers'
+  | 'unhide'
+  | 'quit'
+type LangLabels = Omit<Labels, MacExtraKeys> & Partial<Pick<Labels, MacExtraKeys>>
 
 const EN: Labels = {
   window: 'Window',
   minimize: 'Minimize',
+  zoom: 'Zoom',
+  front: 'Bring All to Front',
   closeWindow: 'Close Window',
   edit: 'Edit',
   undo: 'Undo',
   redo: 'Redo',
+  pasteAndMatchStyle: 'Paste and Match Style',
   delete: 'Delete',
+  substitutions: 'Substitutions',
+  showSubstitutions: 'Show Substitutions',
+  smartQuotes: 'Smart Quotes',
+  smartDashes: 'Smart Dashes',
+  textReplacement: 'Text Replacement',
+  speech: 'Speech',
+  startSpeaking: 'Start Speaking',
+  stopSpeaking: 'Stop Speaking',
   view: 'View',
   reload: 'Reload',
   forceReload: 'Force Reload',
@@ -52,11 +97,16 @@ const EN: Labels = {
   version: 'Version',
   settings: 'Settings…',
   nameWithAi: 'Name with AI…',
+  services: 'Services',
+  hide: 'Hide',
+  hideOthers: 'Hide Others',
+  unhide: 'Show All',
+  quit: 'Quit',
 }
 
 // Shared table, same rationale as context-menu.ts: one copy instead of
 // 15 keys × 20 languages per app dictionary.
-const LABELS: Record<string, Labels> = {
+const LABELS: Record<string, LangLabels> = {
   zh: {
     window: '窗口',
     minimize: '最小化',
@@ -291,11 +341,22 @@ const LABELS: Record<string, Labels> = {
   pt: {
     window: 'Janela',
     minimize: 'Minimizar',
+    zoom: 'Zoom',
+    front: 'Trazer Tudo para a Frente',
     closeWindow: 'Fechar Janela',
     edit: 'Editar',
     undo: 'Desfazer',
     redo: 'Refazer',
+    pasteAndMatchStyle: 'Colar com o Mesmo Estilo',
     delete: 'Excluir',
+    substitutions: 'Substituições',
+    showSubstitutions: 'Mostrar Substituições',
+    smartQuotes: 'Aspas Inteligentes',
+    smartDashes: 'Traços Inteligentes',
+    textReplacement: 'Substituição de Texto',
+    speech: 'Fala',
+    startSpeaking: 'Começar a Falar',
+    stopSpeaking: 'Parar de Falar',
     view: 'Exibir',
     reload: 'Recarregar',
     forceReload: 'Forçar Recarregamento',
@@ -310,6 +371,11 @@ const LABELS: Record<string, Labels> = {
     version: 'Versão',
     nameWithAi: 'Nomear com IA…',
     settings: 'Configurações…',
+    services: 'Serviços',
+    hide: 'Ocultar',
+    hideOthers: 'Ocultar Outros',
+    unhide: 'Mostrar Tudo',
+    quit: 'Encerrar',
   },
   it: {
     window: 'Finestra',
@@ -567,17 +633,33 @@ const LABELS: Record<string, Labels> = {
 }
 
 export function appMenuLabels(lang: string): AppMenuLabels {
-  return { ...contextMenuLabels(lang), ...(LABELS[lang] ?? LABELS[baseLang(lang)] ?? EN) }
+  return {
+    ...contextMenuLabels(lang),
+    ...EN,
+    ...(LABELS[lang] ?? LABELS[baseLang(lang)] ?? {}),
+  }
 }
 
-/** macOS keeps the native role (Minimize/Zoom/Front, window list); Windows/Linux
- * gets only conventional items — no Zoom/Front, and no Ctrl+M accelerator since
- * Windows has no menu shortcut for minimize. */
+/** macOS keeps the native window role + localized Minimize/Zoom/Front items
+ * (Electron's built-in role:'windowMenu' expands to English-only labels);
+ * Windows/Linux gets only conventional items — no Zoom/Front, and no Ctrl+M
+ * accelerator since Windows has no menu shortcut for minimize. */
 export function windowMenuTemplate(
   platform: NodeJS.Platform,
   labels: AppMenuLabels,
 ): MenuItemConstructorOptions {
-  if (platform === 'darwin') return { role: 'windowMenu', label: labels.window }
+  if (platform === 'darwin') {
+    return {
+      role: 'window',
+      label: labels.window,
+      submenu: [
+        { role: 'minimize', label: labels.minimize },
+        { role: 'zoom', label: labels.zoom },
+        { type: 'separator' },
+        { role: 'front', label: labels.front },
+      ],
+    }
+  }
   return {
     label: labels.window,
     submenu: [
@@ -588,13 +670,48 @@ export function windowMenuTemplate(
   }
 }
 
-/** macOS keeps role:'editMenu' (Speech/Substitutions submenus etc.); elsewhere
- * the same items Electron would generate, with localized labels. */
+/** Localized Edit menu across platforms. Electron's built-in role:'editMenu'
+ * expands to hardcoded English strings even on localized macOS systems, so on
+ * darwin we spell out the full native role submenu (including Paste and Match
+ * Style, Substitutions and Speech) with localized labels. */
 export function editMenuTemplate(
   platform: NodeJS.Platform,
   labels: AppMenuLabels,
 ): MenuItemConstructorOptions {
-  if (platform === 'darwin') return { role: 'editMenu', label: labels.edit }
+  if (platform === 'darwin') {
+    return {
+      label: labels.edit,
+      submenu: [
+        { role: 'undo', label: labels.undo },
+        { role: 'redo', label: labels.redo },
+        { type: 'separator' },
+        { role: 'cut', label: labels.cut },
+        { role: 'copy', label: labels.copy },
+        { role: 'paste', label: labels.paste },
+        { role: 'pasteAndMatchStyle', label: labels.pasteAndMatchStyle },
+        { role: 'delete', label: labels.delete },
+        { role: 'selectAll', label: labels.selectAll },
+        { type: 'separator' },
+        {
+          label: labels.substitutions,
+          submenu: [
+            { role: 'showSubstitutions', label: labels.showSubstitutions },
+            { type: 'separator' },
+            { role: 'toggleSmartQuotes', label: labels.smartQuotes },
+            { role: 'toggleSmartDashes', label: labels.smartDashes },
+            { role: 'toggleTextReplacement', label: labels.textReplacement },
+          ],
+        },
+        {
+          label: labels.speech,
+          submenu: [
+            { role: 'startSpeaking', label: labels.startSpeaking },
+            { role: 'stopSpeaking', label: labels.stopSpeaking },
+          ],
+        },
+      ],
+    }
+  }
   return {
     label: labels.edit,
     submenu: [
@@ -1068,13 +1185,13 @@ export function appMenuTemplate(
       aboutMenuItem(labels),
       ...extra,
       { type: 'separator' },
-      { role: 'services' },
+      { role: 'services', label: labels.services },
       { type: 'separator' },
-      { role: 'hide' },
-      { role: 'hideOthers' },
-      { role: 'unhide' },
+      { role: 'hide', label: `${labels.hide} ${appLabel}` },
+      { role: 'hideOthers', label: labels.hideOthers },
+      { role: 'unhide', label: labels.unhide },
       { type: 'separator' },
-      { role: 'quit' },
+      { role: 'quit', label: `${labels.quit} ${appLabel}` },
     ],
   }
 }

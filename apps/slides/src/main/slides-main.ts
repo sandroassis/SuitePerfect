@@ -8353,7 +8353,11 @@ export function buildSlidesMenu(): Menu {
     'dev-tools': [{ type: 'separator' }, toggleDevToolsItem(labels)],
     // macOS keeps its own Minimize / Zoom / Bring All to Front; Windows has no Zoom or Front
     'window-items': isMac
-      ? [{ role: 'minimize', label: labels.minimize }, { role: 'zoom' }, { role: 'front' }]
+      ? [
+          { role: 'minimize', label: labels.minimize },
+          { role: 'zoom', label: labels.zoom },
+          { role: 'front', label: labels.front },
+        ]
       : [{ label: labels.minimize, click: (_item, win) => win?.minimize() }],
   }
   const build = (nodes: readonly MenuNode[]): Electron.MenuItemConstructorOptions[] =>

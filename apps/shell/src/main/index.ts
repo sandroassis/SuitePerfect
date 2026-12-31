@@ -7269,8 +7269,8 @@ function buildHomeMenu(whiteboard = false): void {
         settingsMenuItem(labels),
       ],
     },
-    viewMenuTemplate(),
     editMenuTemplate(process.platform, appMenuLabels(currentLang())),
+    viewMenuTemplate(),
     windowMenuTemplate(process.platform, appMenuLabels(currentLang())),
     {
       role: 'help',

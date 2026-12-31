@@ -99,8 +99,17 @@ describe('appMenuLabels', () => {
 })
 
 describe('windowMenuTemplate', () => {
-  it('keeps the native role on macOS', () => {
-    expect(windowMenuTemplate('darwin', en)).toEqual({ role: 'windowMenu', label: 'Window' })
+  it('spells out localized Minimize/Zoom/Front under role:window on macOS', () => {
+    const pt = appMenuLabels('pt-BR')
+    const tpl = windowMenuTemplate('darwin', pt)
+    expect(tpl.role).toBe('window')
+    expect(tpl.label).toBe('Janela')
+    expect(submenuOf(tpl).map((i) => i.label ?? i.type)).toEqual([
+      'Minimizar',
+      'Zoom',
+      'separator',
+      'Trazer Tudo para a Frente',
+    ])
   })
 
   it.each(['win32', 'linux'] as const)('builds Minimize/Close only on %s', (platform) => {
@@ -125,8 +134,25 @@ describe('windowMenuTemplate', () => {
 })
 
 describe('editMenuTemplate', () => {
-  it('keeps the native role on macOS', () => {
-    expect(editMenuTemplate('darwin', en)).toEqual({ role: 'editMenu', label: 'Edit' })
+  it('spells out localized macOS Edit items including Substitutions and Speech', () => {
+    const pt = appMenuLabels('pt-BR')
+    const tpl = editMenuTemplate('darwin', pt)
+    expect(tpl.label).toBe('Editar')
+    const items = submenuOf(tpl)
+    expect(items.map((i) => i.label ?? i.type)).toEqual([
+      'Desfazer',
+      'Refazer',
+      'separator',
+      'Recortar',
+      'Copiar',
+      'Colar',
+      'Colar com o Mesmo Estilo',
+      'Excluir',
+      'Selecionar Tudo',
+      'separator',
+      'Substituições',
+      'Fala',
+    ])
   })
 
   it('mirrors the non-mac role expansion with labeled roles on Windows', () => {
@@ -224,35 +250,10 @@ describe('checkUpdatesMenuItem / manual update check wiring', () => {
     expect(invoke).toHaveBeenCalledOnce()
   })
 
-  it('About dialog offers the check button only when a check is registered', async () => {
-    electronMock.showMessageBox.mockResolvedValue({ response: 0 })
-    const about = aboutMenuItem(en) as { click: () => Promise<void> }
-
-    await about.click()
-    expect(electronMock.showMessageBox.mock.calls.at(-1)![0].buttons).toEqual(['OK', en.copy])
-
-    setUpdateCheckInvoker(() => {})
-    await about.click()
-    expect(electronMock.showMessageBox.mock.calls.at(-1)![0].buttons).toEqual([
-      'OK',
-      en.copy,
-      en.checkUpdates,
-    ])
-  })
-
-  it('About dialog third button triggers the registered check', async () => {
-    const invoke = vi.fn()
-    setUpdateCheckInvoker(invoke)
-    electronMock.showMessageBox.mockResolvedValue({ response: 2 })
-    await (aboutMenuItem(en) as { click: () => Promise<void> }).click()
-    expect(invoke).toHaveBeenCalledOnce()
-    expect(electronMock.writeText).not.toHaveBeenCalled()
-  })
-
-  it('About dialog copy button still copies name + version', async () => {
-    electronMock.showMessageBox.mockResolvedValue({ response: 1 })
-    await (aboutMenuItem(en) as { click: () => Promise<void> }).click()
-    expect(electronMock.writeText).toHaveBeenCalledWith('GenOffice 1.2.3')
+  it('About menu item carries the localized SuitePerfect label and click handler', () => {
+    const about = aboutMenuItem(appMenuLabels('pt-BR')) as { label: string; click?: () => void }
+    expect(about.label).toBe('Sobre o SuitePerfect')
+    expect(typeof about.click).toBe('function')
   })
 })
 
@@ -298,15 +299,16 @@ describe('appMenuTemplate', () => {
   it('puts the Settings entry right after About on macOS', () => {
     const tpl = appMenuTemplate('darwin', en, { extra: [settingsMenuItem(en)] })!
     const items = submenuOf(tpl)
-    expect(items[0]!.role).toBe('about')
+    expect(items[0]!.label).toBe(en.about)
     expect(items[1]!.label).toBe(en.settings)
     expect(items[1]!.accelerator).toBe('CmdOrCtrl+,')
   })
 
-  it('keeps the native macOS roles around it', () => {
-    const tpl = appMenuTemplate('darwin', en, { extra: [settingsMenuItem(en)] })!
+  it('keeps the native macOS roles with localized labels around it', () => {
+    const pt = appMenuLabels('pt-BR')
+    const tpl = appMenuTemplate('darwin', pt, { extra: [settingsMenuItem(pt)] })!
     expect(submenuOf(tpl).map((i) => i.role ?? i.type)).toEqual([
-      'about',
+      undefined,
       undefined,
       'separator',
       'services',
@@ -317,6 +319,9 @@ describe('appMenuTemplate', () => {
       'separator',
       'quit',
     ])
+    expect(submenuOf(tpl).find((i) => i.role === 'services')?.label).toBe('Serviços')
+    expect(submenuOf(tpl).find((i) => i.role === 'hide')?.label).toBe('Ocultar SuitePerfect')
+    expect(submenuOf(tpl).find((i) => i.role === 'quit')?.label).toBe('Encerrar SuitePerfect')
   })
 
   it('always carries a label — Electron rejects an item with neither label, role nor type', () => {

@@ -113,7 +113,7 @@ describe('configuredDefaultSaveDir', () => {
     expect(existsSync(custom)).toBe(true)
   })
 
-  it('uses <home>/GenOffice when Electron cannot resolve Documents', () => {
+  it('uses <home>/SuitePerfect when Electron cannot resolve Documents', () => {
     const home = join(root, 'home')
     const app = {
       getPath(name: string) {
@@ -122,12 +122,12 @@ describe('configuredDefaultSaveDir', () => {
       },
     }
 
-    const fallback = join(home, 'GenOffice')
+    const fallback = join(home, 'SuitePerfect')
     expect(configuredDefaultSaveDir(app)).toBe(fallback)
     expect(existsSync(fallback)).toBe(true)
   })
 
-  it('falls back to <Documents>/GenOffice without a setting', () => {
+  it('falls back to <Documents>/SuitePerfect without a setting', () => {
     const userData = join(root, 'userData')
     const documents = join(root, 'Documents')
     mkdirSync(userData, { recursive: true })
@@ -135,7 +135,7 @@ describe('configuredDefaultSaveDir', () => {
       getPath: (name: 'userData' | 'documents' | 'home') =>
         name === 'userData' ? userData : documents,
     }
-    expect(configuredDefaultSaveDir(app)).toBe(join(documents, 'GenOffice'))
-    expect(existsSync(join(documents, 'GenOffice'))).toBe(true)
+    expect(configuredDefaultSaveDir(app)).toBe(join(documents, 'SuitePerfect'))
+    expect(existsSync(join(documents, 'SuitePerfect'))).toBe(true)
   })
 })

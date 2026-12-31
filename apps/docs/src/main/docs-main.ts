@@ -10962,11 +10962,14 @@ export function buildDocsMenu(): void {
     'dev-tools': isDev ? [toggleDevToolsItem(appMenuLabels(getUiLang()))] : [],
     // macOS keeps its own Minimize / Zoom / Bring All to Front; Windows has no Zoom or Front
     'window-head': isMac
-      ? [{ role: 'minimize', label: labels.minimize }, { role: 'zoom' }]
+      ? [
+          { role: 'minimize', label: labels.minimize },
+          { role: 'zoom', label: labels.zoom },
+        ]
       : [{ label: labels.minimize, click: (_item, win) => win?.minimize() }],
     'window-tail': isMac
       ? [
-          { role: 'front' },
+          { role: 'front', label: labels.front },
           { label: tm('menuMinimizeAll'), click: () => docsWindows().forEach((w) => w.minimize()) },
           { label: tm('menuZoomAll'), click: zoomAllWindows },
         ]

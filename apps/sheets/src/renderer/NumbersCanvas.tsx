@@ -2243,7 +2243,43 @@ export function NumbersCanvas({
           const isTableActive = selection?.tableId === table.id
           const tblBounds =
             isTableActive && selection ? normalizeSelectionBounds(selection, table) : null
+          const isMultiSelection =
+            tblBounds !== null &&
+            (tblBounds.maxR > tblBounds.minR || tblBounds.maxC > tblBounds.minC)
           const grid = tableData.get(table.id) ?? []
+
+          // Exact pixel offsets for razor-sharp unified selection & formula-reference overlays
+          const colOffsets: number[] = [0]
+          for (let c = 0; c < table.cols; c++) {
+            colOffsets.push(colOffsets[c]! + getColW(table, c))
+          }
+          const rowOffsets: number[] = [0]
+          for (let r = 0; r < table.rows; r++) {
+            rowOffsets.push(rowOffsets[r]! + getRowH(table, r))
+          }
+          const rectFor = (minR: number, minC: number, maxR: number, maxC: number) => {
+            const left = colOffsets[minC] ?? 0
+            const top = rowOffsets[minR] ?? 0
+            const width = Math.max(0, (colOffsets[maxC + 1] ?? left) - left)
+            const height = Math.max(0, (rowOffsets[maxR + 1] ?? top) - top)
+            return { left, top, width, height }
+          }
+
+          const tableFormulaBoxes = liveFormulaRefs
+            .map((span, idx) => {
+              const minR = Math.max(0, span.minR - table.originRow)
+              const maxR = Math.min(table.rows - 1, span.maxR - table.originRow)
+              const minC = Math.max(0, span.minC - table.originCol)
+              const maxC = Math.min(table.cols - 1, span.maxC - table.originCol)
+              if (minR > maxR || minC > maxC) return null
+              return {
+                key: `${span.start}-${idx}`,
+                label: span.token.replace(/\$/g, ''),
+                colorIndex: span.colorIndex,
+                rect: rectFor(minR, minC, maxR, maxC),
+              }
+            })
+            .filter((b): b is NonNullable<typeof b> => b !== null)
 
           return (
             <div
@@ -2270,10 +2306,12 @@ export function NumbersCanvas({
 
                 <div className="numbers-col-headers">
                   {Array.from({ length: table.cols }, (_, c) => {
-                    const colActive =
+                    const inColBounds =
                       tblBounds !== null && c >= tblBounds.minC && c <= tblBounds.maxC
                     const colWholeSelected =
-                      isTableActive && selection?.mode === 'col' && colActive
+                      isTableActive && selection?.mode === 'col' && inColBounds
+                    const colActive =
+                      isTableActive && selection?.mode === 'range' && inColBounds
                     return (
                       <div
                         key={c}
@@ -2435,10 +2473,12 @@ export function NumbersCanvas({
               <div className="numbers-body-row">
                 <div className="numbers-row-headers">
                   {Array.from({ length: table.rows }, (_, r) => {
-                    const rowActive =
+                    const inRowBounds =
                       tblBounds !== null && r >= tblBounds.minR && r <= tblBounds.maxR
                     const rowWholeSelected =
-                      isTableActive && selection?.mode === 'row' && rowActive
+                      isTableActive && selection?.mode === 'row' && inRowBounds
+                    const rowActive =
+                      isTableActive && selection?.mode === 'range' && inRowBounds
                     return (
                       <div
                         key={r}
@@ -2537,79 +2577,22 @@ export function NumbersCanvas({
                       <div key={r} className="numbers-grid-row" role="row">
                         {Array.from({ length: table.cols }, (_, c) => {
                           const cell = grid[r]?.[c] ?? { value: '', formula: '' }
-                          const sheetR = table.originRow + r
-                          const sheetC = table.originCol + c
 
-                          // Unified selection bounds & perimeter edges
                           const inRange =
                             tblBounds !== null &&
                             r >= tblBounds.minR &&
                             r <= tblBounds.maxR &&
                             c >= tblBounds.minC &&
                             c <= tblBounds.maxC
-                          const isAnchorCell =
+                          const isWholeAxisMode =
+                            selection?.mode === 'row' || selection?.mode === 'col'
+                          const isRangeAnchor =
                             isTableActive &&
-                            selection !== null &&
-                            (selection.mode === 'range'
-                              ? selection.anchorR === r && selection.anchorC === c
-                              : selection.mode === 'row'
-                                ? selection.anchorR === r && c === 0
-                                : r === 0 && selection.anchorC === c)
-                          const isMultiSelection =
-                            tblBounds !== null &&
-                            (tblBounds.maxR > tblBounds.minR || tblBounds.maxC > tblBounds.minC)
-                          const selTop = inRange && tblBounds !== null && r === tblBounds.minR
-                          const selBottom = inRange && tblBounds !== null && r === tblBounds.maxR
-                          const selLeft = inRange && tblBounds !== null && c === tblBounds.minC
-                          const selRight = inRange && tblBounds !== null && c === tblBounds.maxC
-                          const showFillHandle =
-                            !editing &&
-                            inRange &&
-                            tblBounds !== null &&
-                            r === tblBounds.maxR &&
-                            c === tblBounds.maxC
-                          const showDragDimensionBadge =
-                            isDraggingSelection &&
-                            isMultiSelection &&
-                            tblBounds !== null &&
-                            r === tblBounds.maxR &&
-                            c === tblBounds.maxC
-
-                          // Auto-fill drag preview highlight
-                          const inFillPreview =
-                            fillPreview !== null &&
-                            fillPreview.tableId === table.id &&
-                            r >= fillPreview.minR &&
-                            r <= fillPreview.maxR &&
-                            c >= fillPreview.minC &&
-                            c <= fillPreview.maxC &&
-                            !inRange
-
-                          // Live formula reference highlight (from double-clicking, F2, formula bar, or picking!)
-                          const matchedRef =
-                            liveFormulaRefs.length > 0
-                              ? liveFormulaRefs.find(
-                                  (span) =>
-                                    sheetR >= span.minR &&
-                                    sheetR <= span.maxR &&
-                                    sheetC >= span.minC &&
-                                    sheetC <= span.maxC,
-                                )
-                              : undefined
-                          const refMinLocalR = matchedRef
-                            ? Math.max(0, matchedRef.minR - table.originRow)
-                            : -1
-                          const refMaxLocalR = matchedRef
-                            ? Math.min(table.rows - 1, matchedRef.maxR - table.originRow)
-                            : -1
-                          const refMinLocalC = matchedRef
-                            ? Math.max(0, matchedRef.minC - table.originCol)
-                            : -1
-                          const refMaxLocalC = matchedRef
-                            ? Math.min(table.cols - 1, matchedRef.maxC - table.originCol)
-                            : -1
-                          const isRefTopLeft =
-                            matchedRef !== undefined && r === refMinLocalR && c === refMinLocalC
+                            selection?.mode === 'range' &&
+                            selection.anchorR === r &&
+                            selection.anchorC === c
+                          const shouldTintCell =
+                            inRange && (isWholeAxisMode || (isMultiSelection && !isRangeAnchor))
 
                           const isEditingCell =
                             editing?.tableId === table.id && editing.r === r && editing.c === c
@@ -2633,7 +2616,7 @@ export function NumbersCanvas({
                                 }
                               : {}),
                             ...(st?.color ? { color: st.color } : {}),
-                            ...(st?.bg && !inRange && !matchedRef ? { backgroundColor: st.bg } : {}),
+                            ...(st?.bg ? { backgroundColor: st.bg } : {}),
                             ...(st?.align
                               ? {
                                   justifyContent:
@@ -2659,18 +2642,10 @@ export function NumbersCanvas({
                                 'numbers-cell',
                                 isHeaderRow ? 'is-header-row' : '',
                                 isHeaderCol ? 'is-header-col' : '',
-                                inRange && !isAnchorCell ? 'is-range-tint' : '',
-                                inRange && isAnchorCell && isMultiSelection ? 'is-range-anchor' : '',
-                                selTop ? 'is-sel-top' : '',
-                                selBottom ? 'is-sel-bottom' : '',
-                                selLeft ? 'is-sel-left' : '',
-                                selRight ? 'is-sel-right' : '',
-                                inFillPreview ? 'is-fill-preview' : '',
-                                matchedRef ? `is-formula-ref ref-color-${matchedRef.colorIndex}` : '',
-                                matchedRef && r === refMinLocalR ? 'is-ref-top' : '',
-                                matchedRef && r === refMaxLocalR ? 'is-ref-bottom' : '',
-                                matchedRef && c === refMinLocalC ? 'is-ref-left' : '',
-                                matchedRef && c === refMaxLocalC ? 'is-ref-right' : '',
+                                shouldTintCell ? 'is-range-tint' : '',
+                                inRange && isRangeAnchor && isMultiSelection
+                                  ? 'is-range-anchor'
+                                  : '',
                               ]
                                 .filter(Boolean)
                                 .join(' ')}
@@ -2679,7 +2654,6 @@ export function NumbersCanvas({
                                 if (e.button !== 0) return
                                 e.stopPropagation()
                                 setHeaderMenu(null)
-                                // Formula range picking/replacing when editing a formula in another cell (or formula bar)
                                 if (
                                   editing &&
                                   (editing.tableId !== table.id ||
@@ -2733,7 +2707,6 @@ export function NumbersCanvas({
                                 }
                               }}
                               onMouseEnter={() => {
-                                // Auto-fill drag target calculation (dominant axis: vertical vs horizontal)
                                 const fd = fillDragRef.current
                                 if (fd && fd.tableId === table.id) {
                                   const dDown = Math.max(0, r - fd.srcMaxR)
@@ -2788,15 +2761,6 @@ export function NumbersCanvas({
                               }}
                               onDoubleClick={() => startEditing({ tableId: table.id, r, c })}
                             >
-                              {isRefTopLeft && matchedRef && (
-                                <span
-                                  className={`numbers-ref-badge ref-color-${matchedRef.colorIndex}`}
-                                  aria-hidden="true"
-                                >
-                                  {matchedRef.token.replace(/\$/g, '')}
-                                </span>
-                              )}
-
                               {isEditingCell ? (
                                 <input
                                   ref={cellInputRef}
@@ -2842,27 +2806,68 @@ export function NumbersCanvas({
                               ) : (
                                 <span className="numbers-cell-text">{shownCellText}</span>
                               )}
-
-                              {showDragDimensionBadge && tblBounds && (
-                                <span className="numbers-selection-dim" aria-hidden="true">
-                                  {tblBounds.maxR - tblBounds.minR + 1}L ×{' '}
-                                  {tblBounds.maxC - tblBounds.minC + 1}C
-                                </span>
-                              )}
-
-                              {showFillHandle && tblBounds && (
-                                <span
-                                  className="numbers-fill-handle"
-                                  title="Arraste para autopreencher fórmulas ou séries"
-                                  onMouseDown={(e) => startAutoFillDrag(table, tblBounds, e)}
-                                />
-                              )}
                             </div>
                           )
                         })}
                       </div>
                     )
                   })}
+
+                  {/* Single unbroken multi-color formula reference boxes */}
+                  {tableFormulaBoxes.map((box) => (
+                    <div
+                      key={box.key}
+                      className={`numbers-formula-ref-box ref-color-${box.colorIndex}`}
+                      style={box.rect}
+                      aria-hidden="true"
+                    >
+                      <span className={`numbers-ref-badge ref-color-${box.colorIndex}`}>
+                        {box.label}
+                      </span>
+                    </div>
+                  ))}
+
+                  {/* Auto-fill drag preview rectangle */}
+                  {fillPreview &&
+                    fillPreview.tableId === table.id &&
+                    (() => {
+                      const pr = rectFor(
+                        Math.max(0, fillPreview.minR),
+                        Math.max(0, fillPreview.minC),
+                        Math.min(table.rows - 1, fillPreview.maxR),
+                        Math.min(table.cols - 1, fillPreview.maxC),
+                      )
+                      return <div className="numbers-fill-preview-box" style={pr} aria-hidden="true" />
+                    })()}
+
+                  {/* Single unbroken Apple Numbers selection rectangle + corner knobs */}
+                  {tblBounds &&
+                    (() => {
+                      const sr = rectFor(
+                        tblBounds.minR,
+                        tblBounds.minC,
+                        tblBounds.maxR,
+                        tblBounds.maxC,
+                      )
+                      return (
+                        <div className="numbers-selection-box" style={sr}>
+                          {!editing && <span className="numbers-selection-knob-tl" />}
+                          {!editing && (
+                            <span
+                              className="numbers-fill-handle"
+                              title="Arraste para autopreencher fórmulas ou séries"
+                              onMouseDown={(e) => startAutoFillDrag(table, tblBounds, e)}
+                            />
+                          )}
+                          {isDraggingSelection && isMultiSelection && (
+                            <span className="numbers-selection-dim">
+                              {tblBounds.maxR - tblBounds.minR + 1}L ×{' '}
+                              {tblBounds.maxC - tblBounds.minC + 1}C
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })()}
                 </div>
               </div>
 
